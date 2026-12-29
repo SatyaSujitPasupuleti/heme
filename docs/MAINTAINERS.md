@@ -2,26 +2,26 @@
 
 ## Before merge
 
-Review changes to build scripts, hooks and dependencies before local execution. Check the PR’s **Archive regression** job on the latest commit. Require this status in the main branch rules when repository settings allow it. Investigate unexpected skips. Keep the Actions token read-only and credentials away from PR code.
+Review changes to build scripts, hooks and dependencies before local execution. Check **Archive regression**, **Blood engine (ubuntu-24.04)** and **Blood engine (windows-2025)** on the latest commit. Until GitHub can enforce protection, check all three manually before merging. When available, require pull requests and these checks on the default branch, block force pushes and deletion, and verify the rules with a test branch. Investigate unexpected skips. Keep the Actions token read-only and credentials away from PR code.
 
 ## Agent-assisted regression review
 
-From a trusted checkout with Codex CLI signed in, fetch the base branch and run
+A human maintainer runs this on an Apple silicon Mac with the [build prerequisites](../README.md#build-and-run) and Codex CLI signed in. Use a trusted topic branch with the changes committed. Review the script and test commands first. Only the review agent runs read-only. Never invoke this script from inside an agent review. Fetch the base branch and run
 
 ```sh
 git fetch origin main
 sh scripts/agent-regression.sh origin/main
 ```
 
-The command runs deterministic tests, retains a local log and asks a read-only agent to compare the diff with the evidence. Use a clean branch and synthetic data. The agent verdict is advisory. A failed test remains a failed command. Record the base and head SHAs, findings, skipped cases and reproduction steps in the PR. A human maintainer resolves findings and approves the merge.
+The command runs deterministic tests, retains a local log and asks a read-only agent to compare the diff with the evidence. Use a clean branch and synthetic data. The agent verdict is advisory. A zero exit status alone does not mean the reviewer issued PASS. Use the [six blind reviewer cases](../tests/AGENT_EVALS.md) to evaluate reviewer changes. A failed test remains a failed command. Record the base and head SHAs, findings, skipped cases and reproduction steps in the PR. A human maintainer resolves findings and approves the merge.
 
 For a suspected regression, reproduce on base and head with identical inputs. Add the smallest failing fixture generator, confirm the fix and rerun adjacent formats. Check decoded bytes, path set, checksums and cleanup after errors. Never replace a failing baseline just to pass.
 
 ## Before public visibility
 
-- Obtain the owner’s approval for the visibility change and first-party licensing terms. Verify third-party notices, including the [Blood installer license](../vendor/blood/LICENSE).
+- Obtain the owner’s approval for the visibility change and confirm the [MIT license](../LICENSE) applies only to first-party work. Verify third-party notices, including the [Blood installer license](../vendor/blood/LICENSE).
 - Review every reachable branch, tag, previous Actions log, artifact and release for sensitive material. Run the staged-file check and Gitleaks on both history and a clean export. Review findings without sharing raw logs.
-- Protect the default branch and require the Mac regression and both portable engine checks. Set up a private vulnerability reporting channel and document how to use it before inviting reports.
+- Protect the default branch and require the Mac regression and both portable engine checks. Follow [SECURITY.md](../SECURITY.md) while private. After any approved public launch, enable GitHub private vulnerability reporting and verify the reporting button before inviting reports.
 - Verify the README from a clean checkout. Review [portable benchmark results](BENCHMARKS.md#portable-zip-results) separately from desktop measurements. Check every portable peak against 10 MiB even when the workflow passes.
 
 ## Release checks

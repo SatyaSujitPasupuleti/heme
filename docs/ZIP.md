@@ -6,8 +6,8 @@ The portable command uses Blood 0.0.25 and its standard library. It runs indepen
 blood check
 blood test
 blood build engine.main -o heme-zip.exe
-./heme-zip.exe pack bundle.zip main.blood zip.blood
-./heme-zip.exe unpack bundle.zip extracted
+./heme-zip.exe pack bundle.zip ../README.md ../CONTRIBUTING.md
+./heme-zip.exe unpack bundle.zip ../extracted
 ```
 
 ## Supported inputs
@@ -24,7 +24,7 @@ blood build engine.main -o heme-zip.exe
 
 ## Verification
 
-Run `python3 tests/portable_zip.py engine/heme-zip.exe` from the repository root. The test reads Blood archives with Python and Python archives with Blood, checks SHA-256 manifests, damages Store, Deflate and ZIP64 records, checks destination cleanup and fails at 20 MiB. The stricter review target is below 10 MiB for each measured CLI process. Inspect every peak against that target. See the [latest results](BENCHMARKS.md#portable-zip-results). Measurements include process startup. Linux uses GNU time, macOS uses wait4 and Windows uses peak working set. Compare results on the same OS and hardware.
+Run `python3 tests/portable_zip.py engine/heme-zip.exe` from the repository root. The test reads Blood archives with Python and Python archives with Blood, checks SHA-256 manifests, damages Store, Deflate and ZIP64 records, checks destination cleanup and requires each measured Heme process to stay below 10 MiB. Keep Python assertions enabled. See the [latest results](BENCHMARKS.md#portable-zip-results). Measurements include process startup. Linux uses GNU time, macOS uses wait4 and Windows uses peak working set. Compare results on the same OS and hardware.
 
 Manual GitHub Actions runs also verify a 4,097 MiB Deflate file, a 2,096 MiB stored file and 1,025 Deflate members totaling 2,050 MiB. Set `HEME_LARGE_ZIP=true` to include these checks locally. Allow 10 GiB free. Python independently reads both outputs and both extractors read the same Blood archive. Compare elapsed time alongside archive size since compression levels differ. Windows uses system tar, Linux uses zip/unzip and macOS uses ditto except for the 4,097 MiB case where zip/unzip replaces ditto after a CRC failure.
 

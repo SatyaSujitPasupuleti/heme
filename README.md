@@ -18,8 +18,8 @@ With [Blood 0.0.25](https://github.com/anomalyco/blood/releases/tag/v0.0.25) on 
 ```sh
 cd engine
 blood build engine.main -o heme-zip.exe
-./heme-zip.exe pack demo.zip main.blood zip.blood
-./heme-zip.exe unpack demo.zip restored
+./heme-zip.exe pack demo.zip ../README.md ../CONTRIBUTING.md
+./heme-zip.exe unpack demo.zip ../restored
 ```
 
 Choose fresh output names for each run. The CLI uses only Blood and its standard library. It streams Deflate and Store data and extracts up to four independent files at a time. See [supported ZIP layouts and limitations](docs/ZIP.md).
@@ -77,11 +77,15 @@ Enable **Protect with password** when creating an archive. ZIP keeps names visib
 
 ## Development
 
-Run `sh scripts/regression.sh` for a local build and integration tests. See [Contributing](CONTRIBUTING.md) to enable pre-commit checks.
+See [Contributing](CONTRIBUTING.md) for cross-platform unit tests, the macOS regression suite and pre-commit checks. Use the [reviewer evaluations](tests/AGENT_EVALS.md) to assess agent feedback. Report security issues [privately](SECURITY.md).
 
 - [Goals](docs/GOALS.md) and [design](docs/DESIGN.md)
 - [Maintainer regression guide](docs/MAINTAINERS.md)
 - [Benchmark guide](docs/BENCHMARKS.md)
 - [Windows and Linux research](docs/WINDOWS-LINUX.md)
+
+## License
+
+Heme’s first-party code and documentation use the [MIT license](LICENSE). Third-party code retains its own terms. See [UnRAR](vendor/unrar/license.txt), [sevenz-rust](vendor/sevenz-rust/LICENSE) and [libdeflate](https://github.com/ebiggers/libdeflate/blob/v1.24/COPYING).
 
 The [Blood installer](scripts/install.sh) is distributed under [Anomaly’s MIT license](vendor/blood/LICENSE). The build bundles notices for libdeflate, UnRAR and sevenz-rust. Review their licenses before distribution. Early benchmarks refer to Heme by its former name Foldglass.

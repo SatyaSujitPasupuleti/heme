@@ -18,7 +18,7 @@ Three independent [workflow](../.github/workflows/regression.yml) runs on 29 Dec
 | Linux | Many files | 0.47 / 8.07 | 5.67 / 8.94 | 3/3 |
 | Linux | Binary | 15.84 / 46.54 | 6.26 / 9.92 | 3/3 |
 
-Heme packed faster in all 27 trials. The highest measured Heme process peaks were **8.28 MiB on macOS**, **7.90 MiB on Windows** and **5.96 MiB on Linux**. The review target is below 10 MiB. CI currently fails at 20 MiB. These measurements exclude the GUI and fixture generator.
+Heme packed faster in all 27 trials. The highest measured Heme process peaks were **8.28 MiB on macOS**, **7.90 MiB on Windows** and **5.96 MiB on Linux**. These runs used a 20 MiB assertion and a separate review of the 10 MiB target. The portable harness now fails at 10 MiB. These measurements exclude the GUI and fixture generator.
 
 ### Compression trade-offs
 

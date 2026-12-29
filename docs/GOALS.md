@@ -9,7 +9,7 @@ All first-party implementation in Blood, with a complete desktop app and command
 - Keep the shared Blood tests running on all three systems. Then test archive interchange in both directions across every OS pair.
 
 - Verify every output against its source and leave no partial files on failure.
-- Keep portable ZIP below 10 MiB per process and other measured engine profiles below 20 MiB. Automate the stricter ZIP gate and investigate Windows stored extraction and macOS many-file variance.
+- Keep portable ZIP below 10 MiB per process and other measured engine profiles below 20 MiB. Investigate Windows stored extraction and macOS many-file variance.
 - Improve repetitive 7Z compression time and size while retaining encrypted interoperability.
 - Keep archive operations responsive and accessible on macOS.
 

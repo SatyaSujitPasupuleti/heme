@@ -87,3 +87,13 @@ test "portable members stay flat across operating systems" {
     assert !flat_name("CoM1")
     assert !flat_name("file.")
 }
+
+test "portable names distinguish devices from ordinary prefixes" {
+    assert !flat_name("CoM1.log")
+    assert !flat_name("LPT².txt")
+    assert !flat_name("NUL .txt")
+    assert !flat_name("folder\\entry")
+    assert !flat_name("trail ")
+    assert flat_name("com10.log")
+    assert flat_name("company.csv")
+}

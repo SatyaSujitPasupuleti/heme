@@ -58,7 +58,7 @@ def timed(*args, native=None):
     )
     assert status == 0 and peak > 0
     if not native:
-        assert peak < 20 * mib
+        assert peak < 10 * mib
 
 
 def rejected(*args):

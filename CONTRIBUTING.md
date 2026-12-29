@@ -1,11 +1,32 @@
 # Contributing to Heme
 
-Use your GitHub no-reply address for Git author and committer metadata. Set it with `git config --local user.email "YOUR_GITHUB_NOREPLY_ADDRESS"`.
+Start a topic branch from the latest `main`. For a security concern, follow [private reporting instructions](SECURITY.md). For other changes, describe the behavior you want and include a minimal example with synthetic data.
 
-1. Follow the [build guide](README.md). Create a topic branch from main.
-2. Review .githooks/pre-commit and run `git config --local core.hooksPath .githooks` once per clone. The hook checks staged whitespace, negative integrity controls, generated files and common secret patterns before Git creates the commit.
-3. Keep changes focused. Add a failing test for the original bug and verify it passes after the fix. Keep the Rust lockfile in sync and document vendored changes.
-4. Run `sh scripts/regression.sh` before opening a PR. It builds Blood and the app, checks ZIP integrity and exercises protected archives. RAR password cases require the separate [fixture tool](docs/BENCHMARKS.md). The hosted job skips those cases.
-5. Include the test commands, results and skipped coverage in the PR. For UI changes add a screenshot using synthetic filenames. For performance changes report equivalent workloads, memory and integrity.
+## Set up
 
-Review your Git author email and staged diff before committing. The hook cannot detect all sensitive information. Use generated fixtures and disposable passwords. Keep archives, credentials, app bundles and toolchain caches out of Git. Report sensitive issues privately to the repository owner.
+1. Choose the [portable CLI](README.md#portable-zip-cli) or [macOS desktop build](README.md#desktop-app). The CLI supports macOS, Windows and Linux. The full application suite requires an Apple silicon Mac.
+2. Configure Git with your GitHub no-reply address for author and committer. Use `git config --local user.email "YOUR_GITHUB_NOREPLY_ADDRESS"` and verify both identities before committing.
+3. Review [.githooks/pre-commit](.githooks/pre-commit), then run `git config --local core.hooksPath .githooks` once per clone. The hook needs a POSIX shell and Python 3 available as `python3`. It checks staged whitespace, sensitive files and the extraction verifier.
+
+## Test the change
+
+Add a regression case that fails on the old behavior. Keep portable logic and unit tests in Blood. Isolate platform-specific calls and retain vendored notices. From the repository root with Blood 0.0.25 on PATH, run
+
+```sh
+cd engine
+blood check
+blood test
+blood build engine.main -o heme-zip.exe
+cd ..
+python3 tests/portable_zip.py engine/heme-zip.exe
+```
+
+Windows users can use `python` for Python 3.10 or later. Linux also needs GNU time. Leave Python assertions enabled. Run `python3 tests/test_unzip_checks.py` to test the independent integrity verifier. Its symlink case requires permission to create links.
+
+On macOS run `sh scripts/regression.sh` after the [build prerequisites](README.md#build-and-run). The script runs unit, smoke, ZIP and password checks. Without the [RAR fixture generator](docs/BENCHMARKS.md#workloads), it skips RAR password cases. Run `python3 tests/test_rar.py` separately with the generator installed.
+
+## Submit
+
+Stage individual paths and inspect `git diff --cached`. Run `python3 scripts/check-staged.py --all`. Keep archives, raw logs, personal data and credentials out of Git. The hook cannot detect everything.
+
+Open a pull request with the commands, results and skipped coverage. Include synthetic screenshots for interface changes and [comparable measurements](docs/BENCHMARKS.md) for performance changes. Maintainers review [agent evaluations](tests/AGENT_EVALS.md) separately. First-party contributions use the [MIT license](LICENSE).
