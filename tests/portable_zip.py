@@ -80,7 +80,7 @@ def digest(stream):
 
 
 def native_commands(root, archive, packed, dest, names):
-    if sys.platform == "darwin":
+    if sys.platform == "darwin" and packed.stem != "wide":
         return (
             ["/usr/bin/ditto", "-c", "-k", "--norsrc", root, archive],
             ["/usr/bin/ditto", "-x", "-k", packed, dest],
@@ -228,6 +228,19 @@ with tempfile.TemporaryDirectory() as temp:
         Path("bad.zip").write_bytes(data)
         rejected("unpack", "bad.zip", "failed")
         assert not Path("failed").exists()
+        for source, member in (("heme.zip", "long.csv"), ("force64.zip", "empty")):
+            data = bytearray(Path(source).read_bytes())
+            with zipfile.ZipFile(source) as archive:
+                info = archive.getinfo(member)
+                assert info.compress_type == zipfile.ZIP_DEFLATED
+                offset = info.header_offset + 30 + len(member)
+                if member == "empty":
+                    data[offset + 4] = 1  # Incorrect ZIP64 local size
+                else:
+                    data[offset] |= 6  # Reserved Deflate block type
+            Path("bad.zip").write_bytes(data)
+            rejected("unpack", "bad.zip", "failed")
+            assert not Path("failed").exists()
         print("ZIP interoperability, SHA-256 and rollback passed")
         if os.environ.get("HEME_LARGE_ZIP") == "true":
             for profile in ("wide", "deflate", "stored"):

@@ -147,6 +147,14 @@ priv fn trees(data: [u8], mut state: Inflater, kind: u64) fails { ZipFailure } {
 // The encoder uses the latter mode to join independently compressed chunks.
 priv fn walk(data: [u8], available: u64, eof: bool, mut state: Inflater,
              mut out: std.bytes.Bytes, emit: bool, limit: u64) fails { ZipFailure } {
+    let room = if emit { SLAB + HISTORY + 65536 - out.len() } else { 0u64 }
+    let _ = out.write_spare(room) { mut dst =>
+        decode_tokens(data, available, eof, mut state, mut dst, emit, limit)?
+    }
+}
+
+priv fn decode_tokens(data: [u8], available: u64, eof: bool, mut state: Inflater,
+                      mut out: std.bytes.SpareWriter, emit: bool, limit: u64) fails { ZipFailure } {
     let bit = state.bit
     let produced = state.produced
     while state.phase != 3 {
@@ -155,7 +163,7 @@ priv fn walk(data: [u8], available: u64, eof: bool, mut state: Inflater,
             if eof || pos > available { fail .Integrity }
             break
         }
-        if emit && out.len() >= SLAB + HISTORY { break }
+        if emit && out.total_len() >= SLAB + HISTORY { break }
         if state.phase == 0 {
             // At most 318 code lengths with seven-bit codes plus repeats.
             if !eof && available - pos < 512 { break }
@@ -197,7 +205,7 @@ priv fn walk(data: [u8], available: u64, eof: bool, mut state: Inflater,
         }
         if s < 256 {
             if produced == limit { fail .Integrity }
-            if emit { out.push_byte(s.to_u8()) }
+            if emit { out.push(s.to_u8()) }
             produced = produced + 1
             continue
         }
@@ -216,18 +224,7 @@ priv fn walk(data: [u8], available: u64, eof: bool, mut state: Inflater,
             distance = 1 + ((2 + code % 2) << extra) + take(data, mut bit, extra)
         }
         if distance > produced || n > limit - produced { fail .Integrity }
-        if emit {
-            let end = out.len()
-            out.resize(end + n, 0)
-            // Overlapping LZ matches repeat their own prefix.
-            let copied: u64 = 0
-            while copied < n {
-                let span = distance + copied
-                if span > n - copied { span = n - copied }
-                out.copy_within(end + copied, end - distance, span)
-                copied = copied + span
-            }
-        }
+        if emit { out.copy_within(distance, n) }
         produced = produced + n
     }
     if bit > available * 8 { fail .Integrity }

@@ -12,9 +12,10 @@ blood build engine.main -o heme-zip.exe
 
 ## Supported inputs
 
-- Flat, unencrypted ZIP32 archives with unique regular file names. The writer takes each input’s host-specific basename. Use UTF-8 names of at most 255 bytes. Avoid Windows device names, trailing dots and spaces.
-- Deflate up to 2 MiB per file. The writer stores data if compression does not reduce its size. Larger files stream through a 512 KiB buffer using Store. The reader rejects larger Deflate members.
-- The central directory is limited to 1 MiB. The writer reserves ZIP64 sizes beginning at 4,278,190,080 bytes per member and requires the start of the directory to fit below the ZIP32 sentinel. The preview rejects entries requiring ZIP64, nested paths, extra fields, comments, descriptors or other unsupported layouts.
+- Flat, unencrypted ZIP32 and ZIP64 archives with unique regular file names. Use UTF-8 basenames of at most 255 bytes. Avoid Windows device names, trailing dots and spaces.
+- Store and streaming Deflate with 256 KiB chunks and a 32 KiB decode history. The writer favors speed at level 1 and samples large inputs to skip compression on incompressible data.
+- Two workers can extract independent members. A single member decodes serially. Extraction limits are 500,000 entries and 64 GiB total output. The host command line also limits the number of input names during creation.
+- Use canonical ZIP64 size and offset fields. Split archives, unrelated extra fields, comments, nested paths and data descriptors are outside this preview.
 - Both commands require new destinations. They remove newly created output on ordinary failures. Use trusted fixtures while testing. A hard interruption can leave partial output.
 
 ## What the macOS app shares
@@ -23,9 +24,9 @@ blood build engine.main -o heme-zip.exe
 
 ## Verification
 
-Run `python3 tests/portable_zip.py engine/heme-zip.exe` from the repository root. The test reads Blood archives with Python and Python archives with Blood, checks SHA-256 manifests, damages a stored member, checks destination cleanup and enforces the 20 MiB peak target. Measurements include process startup. Linux uses GNU time, macOS uses wait4 and Windows uses peak working set. Compare results on the same OS and hardware.
+Run `python3 tests/portable_zip.py engine/heme-zip.exe` from the repository root. The test reads Blood archives with Python and Python archives with Blood, checks SHA-256 manifests, damages Store, Deflate and ZIP64 records, checks destination cleanup and enforces the 20 MiB peak target. Measurements include process startup. Linux uses GNU time, macOS uses wait4 and Windows uses peak working set. Compare results on the same OS and hardware.
 
-Manual GitHub Actions runs also verify a 2,096 MiB stored file and 1,025 Deflate members totaling 2,050 MiB. Set `HEME_LARGE_ZIP=true` to include these checks locally. Allow at least 6 GiB free.
+Manual GitHub Actions runs also verify a 4,097 MiB Deflate file, a 2,096 MiB stored file and 1,025 Deflate members totaling 2,050 MiB. Set `HEME_LARGE_ZIP=true` to include these checks locally. Allow 10 GiB free. Python independently reads both outputs and both extractors read the same Blood archive. Compare elapsed time alongside archive size since compression levels differ. Windows uses system tar, Linux uses zip/unzip and macOS uses ditto except for the 4,097 MiB case where zip/unzip replaces ditto after a CRC failure.
 
 To compare app builds, save the earlier executable outside Git and run the following from the repository root after rebuilding.
 
