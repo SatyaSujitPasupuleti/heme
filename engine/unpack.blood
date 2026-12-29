@@ -95,8 +95,35 @@ priv fn read_member(fd: std.os.Fd, record: [u8], expected: u64, stop: u64,
     Member { name, offset, packed, plain, method, flags, crc }
 }
 
+// Store length is bounded by the checked input span. For Deflate, cap
+// speculative allocation until the advertised length has been validated.
+priv fn can_reserve(method: u16, size: u64) -> bool {
+    method == 0 || size <= 8388608
+}
+
+test "limit upfront allocation for compressed entries" {
+    assert can_reserve(8, 8388608)
+    assert !can_reserve(8, 8388609)
+    assert can_reserve(0, 4294967296)
+}
+
+// Reserve only a new destination. Both hints are optional. The decoder
+// must still emit exactly the declared length and verify its checksum.
+priv fn create_member(path: str, m: Member) -> std.os.Fd
+    needs { std.sys.Fs, std.os.Libc } fails { std.sys.IoError } {
+    let fd = std.sys.Fs.open_mode_os(std.path.OsPath.from_str(path), .CreateNew, 384)?
+    let size = m.plain
+    if !can_reserve(m.method, size) { return move fd }
+    if std.os.target() is .Windows {
+        if size >= 1048576 { std.sys.Fs.truncate(fd, size) ?? () }
+    } else if std.os.target() is .MacOs {
+        if size >= 67108864 { std.os.preallocate(fd, size) ?? () }
+    }
+    move fd
+}
+
 priv fn extract_lane(fd: std.os.Fd, output: str, batch: [Member], lane: u64, stride: u64)
-    needs { std.sys.Fs, std.tasks.Tasks } fails { std.sys.IoError, ZipFailure } {
+    needs { std.sys.Fs, std.tasks.Tasks, std.os.Libc } fails { std.sys.IoError, ZipFailure } {
     let scratch = std.compress.deflate.InflateScratch.new()
     let payload = Vec.new<u8>()
     // Reuse tables and buffers within the lane, never the member history.
@@ -106,7 +133,7 @@ priv fn extract_lane(fd: std.os.Fd, output: str, batch: [Member], lane: u64, str
     let i = lane
     while i < batch.len() {
         let m = batch[i]
-        let out = create_output("$output/${m.name}")?
+        let out = create_member("$output/${m.name}", m)?
         defer std.sys.Fs.close(move out)?
         if m.method == 0 {
             let crc = if stride == 1 && m.plain >= 67108864 {
@@ -132,7 +159,7 @@ priv fn extract_lane(fd: std.os.Fd, output: str, batch: [Member], lane: u64, str
     }
 }
 
-priv fn unpack_files(input: str, output: str) needs { std.sys.Fs, std.tasks.Tasks }
+priv fn unpack_files(input: str, output: str) needs { std.sys.Fs, std.tasks.Tasks, std.os.Libc }
     fails { std.sys.IoError, ZipFailure } {
     let fd = std.sys.Fs.open(input, .ReadNonBlockNoFollow)?
     defer std.sys.Fs.close_quiet(move fd)

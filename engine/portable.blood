@@ -50,7 +50,7 @@ priv fn copy_stored(src: std.os.Fd, dst: std.os.Fd, offset: u64, size: u64, solo
     crc
 }
 
-pub fn main() -> u8 {
+pub fn main() -> u8 needs { std.os.Libc } {
     provide { std.sys.Host, std.tasks.PoolTasks } {
         let args = std.os.args()
         try {
