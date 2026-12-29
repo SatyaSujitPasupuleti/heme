@@ -18,15 +18,37 @@ priv fn worth_compressing(src: std.os.Fd, size: u64, mut sc: std.compress.deflat
     false
 }
 
+// Keep both forms because only the final section may set BFINAL.
+// Neither form refers to history outside the cached bytes.
+priv struct Repeat {
+    plain: std.bytes.Bytes,
+    final_bytes: Vec<u8>,
+    middle: Vec<u8>,
+}
+
+priv fn matches_section(a: [u8], b: [u8]) -> bool {
+    a.len() == b.len() && std.bytes.common_prefix_len(a, b) == a.len()
+}
+
+test "section reuse requires identical lengths and every byte" {
+    let a = [1u8, 2, 3]
+    assert matches_section(a, a)
+    assert !matches_section(a, [1u8, 2, 4])
+    assert !matches_section(a, [1u8, 2])
+    assert !matches_section([1u8, 2], a)
+}
+
 priv fn stream_payload(src: std.os.Fd, dst: std.os.Fd, size: u64,
-                       mut sc: std.compress.deflate.CompressScratch, mut packed: Vec<u8>)
+                       mut sc: std.compress.deflate.CompressScratch, mut packed: Vec<u8>,
+                       mut cache: Repeat)
     -> (u16, u32, u64) needs { std.sys.Fs } fails { ZipFailure, std.sys.IoError } {
     if !worth_compressing(src, size, mut sc, mut packed)? {
-        let crc = copy_stored(src, dst, 0, size)?
+        let crc = copy_stored(src, dst, 0, size, true)?
         return (0u16, crc, size)
     }
     let block = std.bytes.Bytes.with_capacity(SLAB)
     let prior = std.bytes.Bytes.with_capacity(SLAB)
+    let searched = false
     let state = inflater()
     let pos: u64 = 0
     let written: u64 = 0
@@ -37,11 +59,37 @@ priv fn stream_payload(src: std.os.Fd, dst: std.os.Fd, size: u64,
         if std.sys.Fs.read_at(src, pos, n, mut block)? != n { fail .Integrity }
         pos = pos + n
         crc = std.hash.crc32_from(crc, block)
-        // Reuse a section only after a byte-for-byte comparison.
-        if pos == size || prior.len() != n || std.bytes.common_prefix_len(prior, block) != n {
+        let hit = matches_section(cache.plain, block)
+        let repeat = !hit && matches_section(prior, block)
+        // Amortize the deeper search over recurring compressible sections.
+        if repeat && !searched && packed.len() < n / 8 {
+            searched = true
+            cache.final_bytes.clear()
+            let _ = std.compress.deflate.deflate_level_with_scratch_into(
+                block, 6, mut sc, mut cache.final_bytes)
+            cache.plain.clear()
+            cache.middle = cache.final_bytes.clone()
+            continuation(mut cache.middle, n, mut state)?
+            if cache.middle.len() <= packed.len() {
+                cache.plain.push_bytes(block)
+                hit = true
+            }
+        }
+        if hit {
+            if pos == size {
+                std.sys.Fs.write_all(dst, cache.final_bytes)?
+                written = written + cache.final_bytes.len()
+            } else {
+                std.sys.Fs.write_all(dst, cache.middle)?
+                written = written + cache.middle.len()
+            }
+            continue
+        }
+        if !repeat || pos == size {
             compress_chunk(block, mut sc, mut packed)
             if pos != size {
                 continuation(mut packed, n, mut state)?
+                searched = false
                 prior.clear()
                 prior.push_bytes(block)
             }
@@ -92,6 +140,9 @@ priv fn pack_files(output: str, paths: [str]) needs { std.sys.Fs }
     let wide = false
     let scratch = std.compress.deflate.CompressScratch.new()
     let packed = Vec.new<u8>()
+    let cache = Repeat {
+        plain: std.bytes.Bytes.new(), final_bytes: Vec.new<u8>(), middle: Vec.new<u8>(),
+    }
     for path in paths {
         let name = std.path.file_name_in(std.path.host_flavor(), path) ?? ""
         if !flat_name(name) || !names.insert(name.clone()) { fail .InvalidName }
@@ -112,7 +163,7 @@ priv fn pack_files(output: str, paths: [str]) needs { std.sys.Fs }
             std.sys.Fs.write_all(fd, h[0..30])?
             std.sys.Fs.write_all(fd, name)?
             if local > 30 { std.sys.Fs.write_all(fd, h[30..local])? }
-            let (codec, check, bytes) = stream_payload(src, fd, size, mut scratch, mut packed)?
+            let (codec, check, bytes) = stream_payload(src, fd, size, mut scratch, mut packed, mut cache)?
             method = codec
             crc = check
             n = bytes

@@ -32,14 +32,16 @@ priv fn create_output(path: str) -> std.os.Fd needs { std.sys.Fs } fails { std.s
     std.sys.Fs.open_mode_os(std.path.OsPath.from_str(path), .ReadWriteCreateNew, 384)?
 }
 
-priv fn copy_stored(src: std.os.Fd, dst: std.os.Fd, offset: u64, size: u64) -> u32
+priv fn copy_stored(src: std.os.Fd, dst: std.os.Fd, offset: u64, size: u64, solo: bool) -> u32
     needs { std.sys.Fs } fails { std.sys.IoError, ZipFailure } {
+    // Bound per-lane buffers for small entries and amortize large transfers.
+    let chunk = if solo && size >= 67108864 { 2097152u64 } else { 524288u64 }
     let block = std.bytes.Bytes.new()
     let pos: u64 = 0
     let crc: u32 = 0
     while pos < size {
         block.clear()
-        let n = if size - pos > 524288 { 524288u64 } else { size - pos }
+        let n = if size - pos > chunk { chunk } else { size - pos }
         if std.sys.Fs.read_at(src, offset + pos, n, mut block)? != n { fail .Integrity }
         crc = std.hash.crc32_from(crc, block)
         std.sys.Fs.write_all(dst, block)?

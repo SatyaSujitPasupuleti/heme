@@ -232,11 +232,14 @@ priv fn decode_tokens(data: [u8], available: u64, eof: bool, mut state: Inflater
     state.produced = produced
 }
 
-priv fn inflate_file(src: std.os.Fd, dst: std.os.Fd, start: u64, packed: u64, size: u64) -> u32
+priv fn inflate_file(src: std.os.Fd, dst: std.os.Fd, start: u64, packed: u64, size: u64,
+                     mut state: Inflater, mut data: std.bytes.Bytes, mut out: std.bytes.Bytes) -> u32
     needs { std.sys.Fs } fails { std.sys.IoError, ZipFailure } {
-    let state = inflater()
-    let data = std.bytes.Bytes.with_capacity(SLAB + 512)
-    let out = std.bytes.Bytes.with_capacity(SLAB + HISTORY + 65536)
+    state.phase = 0
+    state.bit = 0
+    state.produced = 0
+    data.clear()
+    out.clear()
     let read: u64 = 0
     let crc: u32 = 0
     let saved: u64 = 0
