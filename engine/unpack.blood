@@ -85,7 +85,7 @@ priv fn extract_lane(fd: std.os.Fd, output: str, batch: [Member], lane: u64, str
     // Reuse tables and buffers within the lane, never the member history.
     let state = inflater()
     let input = std.bytes.Bytes.new()
-    let output_bytes = std.bytes.Bytes.new()
+    let output_bytes = std.bytes.Bytes.with_capacity(FLUSH + HISTORY + 65536)
     let i = lane
     while i < batch.len() {
         let m = batch[i]

@@ -3,6 +3,7 @@ namespace engine
 // RFC 1951. Keep an input slab plus lookahead for one dynamic header, and
 // flush decoded bytes independently of block boundaries (blocks can be huge).
 priv const SLAB: u64 = 262144
+priv const FLUSH: u64 = 524288
 priv const HISTORY: u64 = 32768
 
 priv struct Codes {
@@ -147,7 +148,7 @@ priv fn trees(data: [u8], mut state: Inflater, kind: u64) fails { ZipFailure } {
 // The encoder uses the latter mode to join independently compressed chunks.
 priv fn walk(data: [u8], available: u64, eof: bool, mut state: Inflater,
              mut out: std.bytes.Bytes, emit: bool, limit: u64) fails { ZipFailure } {
-    let room = if emit { SLAB + HISTORY + 65536 - out.len() } else { 0u64 }
+    let room = if emit { FLUSH + HISTORY + 65536 - out.len() } else { 0u64 }
     let _ = out.write_spare(room) { mut dst =>
         decode_tokens(data, available, eof, mut state, mut dst, emit, limit)?
     }
@@ -163,7 +164,7 @@ priv fn decode_tokens(data: [u8], available: u64, eof: bool, mut state: Inflater
             if eof || pos > available { fail .Integrity }
             break
         }
-        if emit && out.total_len() >= SLAB + HISTORY { break }
+        if emit && out.total_len() >= FLUSH + HISTORY { break }
         if state.phase == 0 {
             // At most 318 code lengths with seven-bit codes plus repeats.
             if !eof && available - pos < 512 { break }
@@ -198,6 +199,7 @@ priv fn decode_tokens(data: [u8], available: u64, eof: bool, mut state: Inflater
             continue
         }
         if !eof && available - pos < 12 { break }
+        let token = bit
         let s = symbol(data, mut bit, state.lit)?
         if s == 256 {
             state.phase = if state.last { 3 } else { 0 }
@@ -222,6 +224,19 @@ priv fn decode_tokens(data: [u8], available: u64, eof: bool, mut state: Inflater
         if code >= 4 {
             let extra = code / 2 - 1
             distance = 1 + ((2 + code % 2) << extra) + take(data, mut bit, extra)
+        }
+        // Within a Huffman block an identical complete length/distance
+        // token has the same meaning. Combine overlapping copies at the
+        // same distance while keeping the run inside the spare capacity.
+        let width = bit - token
+        if emit && s == 285 && width <= 24 {
+            let mask = (1u32 << width.to_u32()) - 1
+            let bits = peek(data, token) & mask
+            while n < 64 * 258 && (bit >> 3u64) + 4 <= available &&
+                  (peek(data, bit) & mask) == bits {
+                bit = bit + width
+                n = n + 258
+            }
         }
         if distance > produced || n > limit - produced { fail .Integrity }
         if emit { out.copy_within(distance, n) }
@@ -263,7 +278,7 @@ priv fn inflate_file(src: std.os.Fd, dst: std.os.Fd, start: u64, packed: u64, si
         data.truncate(available)
         if state.phase == 3 && (read != packed || (state.bit + 7) / 8 != available ||
                                state.produced != size) { fail .Integrity }
-        if out.len() >= SLAB + HISTORY || state.phase == 3 {
+        if out.len() >= FLUSH + HISTORY || state.phase == 3 {
             let chunk = out.view_range(saved, out.len())
             crc = std.hash.crc32_from(crc, chunk)
             std.sys.Fs.write_all(dst, chunk)?
@@ -311,4 +326,23 @@ test "reject truncated and reserved block kinds without reading beyond input" {
     let truncated = try { walk(data, 1, true, mut state, mut dst, true, 128)?; false }
         catch { _ => true }
     assert truncated
+}
+
+test "repeated matches stop at the declared output limit" {
+    let src = Vec.filled<u8>(65536, 97)
+    let compressed = Vec.new<u8>()
+    let scratch = std.compress.deflate.CompressScratch.new()
+    let _ = std.compress.deflate.deflate_level_with_scratch_into(src, 6, mut scratch, mut compressed)
+    let n = compressed.len()
+    for _ in 0..512 { compressed.push(0) }
+    for limit in 65535..65537 {
+        let state = inflater()
+        let output = std.bytes.Bytes.new()
+        let ok = try {
+            walk(compressed, n, true, mut state, mut output, true, limit)?
+            true
+        } catch { _ => false }
+        assert ok == (limit == 65536)
+        if ok { assert matches_section(output, src) }
+    }
 }
