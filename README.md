@@ -2,7 +2,29 @@
 
 **Built for Blood**
 
-Heme is an archive manager in development. Choose the build that fits your task.
+Heme is a native archive manager for Apple silicon Macs with a portable ZIP command written in Blood.
+
+## ZIP benchmarks
+
+The CLI won **27 of 27 packing trials** and **24 of 27 extraction trials** against system tools. All outputs passed integrity checks. Peak memory reached **8.28 MiB** on macOS, **7.90 MiB** on Windows and **5.96 MiB** on Linux.
+
+Each pair shows **Heme / system tool** in median seconds across three runs. Lower is faster. The inputs were one 4,097 MiB repetitive file, 1,025 CSV files totaling 2,050 MiB, and one 2,096 MiB binary file.
+
+| Runner | Input | Pack (s) | Extract (s) | Extraction wins |
+| --- | --- | ---: | ---: | ---: |
+| macOS | ZIP64 | 2.71 / 16.35 | 3.39 / 13.73 | 3/3 |
+| macOS | Many files | 0.38 / 5.11 | 1.58 / 1.25 | 2/3 |
+| macOS | Binary | 1.61 / 38.71 | 0.86 / 2.30 | 3/3 |
+| Windows | ZIP64 | 2.39 / 23.23 | 20.09 / 26.10 | 3/3 |
+| Windows | Many files | 1.09 / 11.52 | 1.84 / 2.66 | 3/3 |
+| Windows | Binary | 16.81 / 61.34 | 11.28 / 1.78 | 1/3 |
+| Linux | ZIP64 | 0.77 / 15.80 | 23.60 / 24.36 | 3/3 |
+| Linux | Many files | 0.47 / 8.07 | 5.67 / 8.94 | 3/3 |
+| Linux | Binary | 15.84 / 46.54 | 6.26 / 9.92 | 3/3 |
+
+The system tools produced smaller archives on repetitive inputs. They also had faster median extraction for macOS CSV files and Windows binary data. [See archive sizes, test conditions and reproduction steps](docs/BENCHMARKS.md#portable-zip-results).
+
+## Choose a build
 
 | Build | Platforms | What you can do |
 | --- | --- | --- |
@@ -23,10 +45,6 @@ blood build engine.main -o heme-zip.exe
 ```
 
 Choose fresh output names for each run. The CLI uses only Blood and its standard library. It streams Deflate and Store data and extracts up to four independent files at a time. See [supported ZIP layouts and limitations](docs/ZIP.md).
-
-### Measured performance
-
-Across three hosted runs per platform, all 27 multi-gigabyte cases passed integrity checks. The highest CLI peak was **8.28 MiB**. Heme finished first in 27 of 27 creation comparisons and 24 of 27 extraction comparisons. Windows extracted stored data faster in two of three trials. The system tools also produced smaller archives on repetitive data. See [timings, sizes and methodology](docs/BENCHMARKS.md#portable-zip-results).
 
 ## Desktop app
 

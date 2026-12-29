@@ -4,7 +4,7 @@ Run from the project root after [building Heme](../README.md). Keep generated ar
 
 ## Portable ZIP results
 
-Three independent [workflow](../.github/workflows/regression.yml) runs on 29 December 2026 tested the same Blood 0.0.25 CLI revision (`af9d896`) on macOS 15, Windows Server 2025 and Ubuntu 24.04. Each cell shows **Heme / system tool** median elapsed seconds. Lower is faster. Wins compare extraction times within each run. The desktop app and RustyRAR were outside this comparison.
+Three independent [workflow](../.github/workflows/regression.yml) runs on 29 December 2026 tested the same Blood 0.0.25 CLI source (`engine` Git tree `3b091edca21d`) on macOS 15, Windows Server 2025 and Ubuntu 24.04. Each cell shows **Heme / system tool** median elapsed seconds. Lower is faster. Wins compare extraction times within each run. The desktop app and RustyRAR were outside this comparison.
 
 | Runner | Input | Pack (s) | Extract (s) | Extraction wins |
 | --- | --- | ---: | ---: | ---: |
