@@ -136,7 +136,14 @@ priv fn unpack_files(input: str, output: str) needs { std.sys.Fs, std.tasks.Task
         if cursor == 0 { fail .InvalidArchive }
         pos = pos + cursor
         if batch.len() == 1 { extract_lane(fd, output, batch, 0, 1)? }
-        else {
+        else if batch.len() >= 4 {
+            all {
+                extract_lane(fd, output, batch, 0, 4)?,
+                extract_lane(fd, output, batch, 1, 4)?,
+                extract_lane(fd, output, batch, 2, 4)?,
+                extract_lane(fd, output, batch, 3, 4)?
+            }
+        } else {
             all {
                 extract_lane(fd, output, batch, 0, 2)?,
                 extract_lane(fd, output, batch, 1, 2)?

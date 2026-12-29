@@ -14,7 +14,7 @@ blood build engine.main -o heme-zip.exe
 
 - Flat, unencrypted ZIP32 and ZIP64 archives with unique regular file names. Use UTF-8 basenames of at most 255 bytes. Avoid Windows device names, trailing dots and spaces.
 - Store and streaming Deflate with 256 KiB chunks and a 32 KiB decode history. The writer favors speed at level 1 and samples large inputs to skip compression on incompressible data.
-- Two workers can extract independent members. A single member decodes serially. Extraction limits are 500,000 entries and 64 GiB total output. The host command line also limits the number of input names during creation.
+- Up to four workers can extract independent members. A single member decodes serially. Extraction limits are 500,000 entries and 64 GiB total output. The host command line also limits the number of input names during creation.
 - Use canonical ZIP64 size and offset fields. Split archives, unrelated extra fields, comments, nested paths and data descriptors are outside this preview.
 - Both commands require new destinations. They remove newly created output on ordinary failures. Use trusted fixtures while testing. A hard interruption can leave partial output.
 

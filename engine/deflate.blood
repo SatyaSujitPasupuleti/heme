@@ -242,8 +242,12 @@ priv fn inflate_file(src: std.os.Fd, dst: std.os.Fd, start: u64, packed: u64, si
     let saved: u64 = 0
     while state.phase != 3 {
         let consumed = state.bit / 8
-        data.consume(consumed)
-        state.bit = state.bit % 8
+        // Refill only when lookahead is low. Avoid moving the remaining input
+        // each time a highly compressed stream fills the output buffer.
+        if read < packed && data.len() - consumed < 512 {
+            data.consume(consumed)
+            state.bit = state.bit % 8
+        }
         let want = SLAB - data.len()
         if want > packed - read { want = packed - read }
         if want != 0 {
