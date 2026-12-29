@@ -4,6 +4,10 @@
 
 Review changes to build scripts, hooks and dependencies before local execution. Check **Archive regression**, **Blood engine (ubuntu-24.04)** and **Blood engine (windows-2025)** on the latest commit. Keep pull requests and all three checks mandatory on the default branch, including for administrators. Require an up-to-date head and block force pushes and deletion. Investigate unexpected skips. Keep the Actions token read-only and credentials away from PR code.
 
+## macOS runner availability
+
+Archive regression uses the Apple silicon `macos-26` image. If GitHub cancels a job before assigning a runner, set the repository Actions variable `HEME_MACOS_RUNNER` to `macos-15` and rerun the job. Delete the variable once capacity recovers. Both images run the same required tests. If a build or test started, inspect the failure before switching images.
+
 ## Agent-assisted regression review
 
 A human maintainer runs this on an Apple silicon Mac with the [build prerequisites](../README.md#build-and-run) and Codex CLI signed in. Use a trusted topic branch with the changes committed. Review the script and test commands first. Only the review agent runs read-only. Never invoke this script from inside an agent review. Fetch the base branch and run

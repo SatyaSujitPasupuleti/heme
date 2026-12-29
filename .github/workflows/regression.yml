@@ -11,7 +11,7 @@ permissions:
 jobs:
   regression:
     name: Archive regression
-    runs-on: macos-15
+    runs-on: ${{ vars.HEME_MACOS_RUNNER == 'macos-15' && 'macos-15' || 'macos-26' }}
     timeout-minutes: 30
     steps:
       - uses: actions/checkout@v6
