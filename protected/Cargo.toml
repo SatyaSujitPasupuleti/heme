@@ -1,0 +1,11 @@
+[package]
+name="heme_protected"
+version="0.1.0"
+edition="2021"
+[lib]
+crate-type=["staticlib"]
+[dependencies]
+flate2={version="1",default-features=false,features=["zlib-rs"]}
+sevenz-rust={path="../vendor/sevenz-rust",version="=0.6.1",features=["aes256","bzip2"]}
+zip={version="=9.10.0",default-features=false,features=["aes-crypto","deflate-flate2-zlib-rs","bzip2-rs","lzma","zstd-rs"]}
+libc="0.2"

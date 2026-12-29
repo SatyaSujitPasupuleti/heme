@@ -1,0 +1,12 @@
+#!/bin/sh
+set -eu
+git diff --cached --check -- . ':!vendor' ':!scripts/install.sh'
+python3 scripts/check-staged.py
+python3 - <<'PY'
+import subprocess
+import tempfile
+
+with tempfile.TemporaryDirectory() as directory:
+    subprocess.run(["git", "checkout-index", "--all", "--prefix=" + directory + "/"], check=True)
+    subprocess.run(["python3", "tests/test_unzip_checks.py"], cwd=directory, check=True)
+PY

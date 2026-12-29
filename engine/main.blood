@@ -1,0 +1,206 @@
+namespace engine
+
+extern service Archive {
+    fn next(job: u64) -> i32 = "rr_next"
+    fn begin(job: u64) -> i32 = "rr_begin"
+    fn chunk(job: u64, len: u64) -> i64 = "rr_chunk"
+    fn finish(job: u64) -> i32 = "rr_finish"
+}
+
+// Modes: 0 catalog, 1 verify, 2 extract, 3 create
+@export("rr_run")
+pub fn run(job: u64, mode: i32) -> i32 needs { Archive } {
+    let count: u64 = 0
+    let total: i64 = 0
+    while true {
+        let status = Archive.next(job)
+        if status != 0 { return status }
+        count = count + 1
+        if count > 500000 { return -2 }
+        let action = Archive.begin(job)
+        if action < 0 { return action }
+        if mode != 0 && action == 1 {
+            while true {
+                let n = Archive.chunk(job, 1048576)
+                if n < 0 { return -1 }
+                if n == 0 { break }
+                total = total + n
+                if total > 68719476736 { return -2 }
+            }
+            if Archive.finish(job) != 0 { return -1 }
+        }
+    }
+    -1
+}
+
+@export("rr_safe")
+pub fn safe(path: [u8]) -> i32 {
+    if path.len() == 0 || path[0] == 47 { return 0 }
+    let dots: i32 = 0
+    for c in path {
+        if c < 32 || c == 92 || c == 58 { return 0 }
+        if c == 47 {
+            if dots == 2 { return 0 }
+            dots = 0
+        } else if c == 46 && dots >= 0 {
+            dots = dots + 1
+        } else {
+            dots = -1
+        }
+    }
+    if dots == 2 { return 0 }
+    1
+}
+
+test "paths" {
+    assert safe([97,47,46,46,47,98]) == 0
+    assert safe([47,97]) == 0
+    assert safe([97,47,98]) == 1
+}
+
+// Probe several regions. Store only when every sample resists compression.
+@export("rr_method")
+pub fn method(size: u64, probe_bytes: u64) -> i32 {
+    if size < 32 || (size >= 262144 && probe_bytes >= 48906) { return 0 }
+    if size < 4096 { return 1 }
+    2
+}
+
+test "bounded scheduling and codec choice" {
+    assert method(400000, 49152) == 0
+    assert method(400000, 21000) == 2
+}
+
+// A worker owns a single buffer. Small compressed members share it
+// between input and output, all other members stream through it.
+@export("rr_decode_plan")
+pub fn decode_plan(size: u64, packed: u64, deflated: bool) -> i32 {
+    if !deflated { return 3 }
+    if size > 524288 || packed > 524288 - size { return 1 }
+    0
+}
+
+test "bounded decoder" {
+    assert decode_plan(40000000, 1000, true) == 1
+    assert decode_plan(40000000, 40000000, false) == 3
+    assert decode_plan(524000,288,true) == 0
+    assert decode_plan(524000,289,true) == 1
+}
+
+@export("rr_stream_pack")
+pub fn stream_pack(size: u64) -> bool {
+    size >= 1048576
+}
+
+test "multi-gigabyte entries use bounded buffers" {
+    assert stream_pack(5368709120)
+    assert decode_plan(5368709120, 1000, true) == 1
+    assert decode_plan(5368709120, 5368709120, false) == 3
+    assert decode_plan(1024, 5368709120, true) == 1
+}
+
+// Independent file descriptions avoid competing sequential read cursors.
+@export("rr_independent_reads")
+pub fn independent_reads(stored: u64, deflated: u64) -> bool {
+    stored + deflated >= 4
+}
+
+test "stored versus mixed dispatch" {
+    assert independent_reads(8,0)
+    assert independent_reads(4,1)
+    assert !independent_reads(0,1)
+}
+
+// Bound small-file payloads separately from decoder working sets.
+@export("rr_pack_batch")
+pub fn pack_batch(sizes: [u64]) -> u64 {
+    let remaining: u64 = 1572864
+    let n: u64 = 0
+    for size in sizes {
+        if n == 128 || size > remaining { break }
+        remaining = remaining - size
+        n = n + 1
+    }
+    n
+}
+
+test "compression budget" {
+    assert stream_pack(1048576)
+    assert !stream_pack(1048575)
+    assert pack_batch([800000,800000]) == 1
+    assert pack_batch([0,1048575,1024]) == 3
+}
+
+// Four simultaneous large sequential streams can use 2 MiB each.
+// Limit this policy to STORE-only large payloads.
+@export("rr_stored_group")
+pub fn stored_group(stored: u64, deflated: u64) -> bool {
+    stored >= 4 && deflated == 0
+}
+
+test "stored group memory policy" {
+    assert stored_group(8,0)
+    assert !stored_group(1,0)
+    assert !stored_group(4,1)
+}
+
+// 0 generic handling, 1 protected writer, 2 ZIP writer, 3 ZIP reader.
+// A declined ZIP fast path falls back to the normal reader or writer.
+@export("rr_route")
+pub fn route(mode: i32, seven: bool, locked: bool, inputs: u64, selected: u64) -> i32 {
+    if mode == 3 {
+        if seven || locked { return 1 }
+        if inputs == 1 { return 2 }
+    }
+    if mode == 2 && !locked && selected == 0 { return 3 }
+    0
+}
+
+@export("rr_use_bridge")
+pub fn use_bridge(mode: i32, rar_status: i32, seven: bool, locked: bool) -> bool {
+    mode != 3 && rar_status == 0 && (seven || locked)
+}
+
+test "creation and extraction routing" {
+    assert route(3, true, false, 2, 0) == 1
+    assert route(3, false, true, 1, 0) == 1
+    assert route(3, false, false, 1, 0) == 2
+    assert route(3, false, false, 2, 0) == 0
+    assert route(2, false, false, 1, 0) == 3
+    assert route(2, false, false, 1, 1) == 0
+    assert route(2, false, true, 1, 0) == 0
+    assert route(1, false, false, 1, 0) == 0
+    assert use_bridge(0, 0, true, false)
+    assert use_bridge(2, 0, false, true)
+    assert !use_bridge(2, 1, false, true)
+    assert !use_bridge(1, -1, true, false)
+    assert !use_bridge(3, 0, true, true)
+}
+
+// Subtract only after validating the running total, even for ZIP64 sizes.
+@export("rr_fits")
+pub fn fits(total: u64, size: u64) -> bool {
+    total <= 68719476736 && size <= 68719476736 - total
+}
+
+@export("rr_workers")
+pub fn workers(jobs: u64, large: bool) -> u64 {
+    if large && jobs > 4 { return 4 }
+    if jobs > 8 { return 8 }
+    jobs
+}
+
+@export("rr_pack_workers")
+pub fn pack_workers(jobs: u64, batch_bytes: u64) -> u64 {
+    workers(jobs, batch_bytes > 262144)
+}
+
+test "resource policy at boundaries" {
+    assert fits(68719476735, 1)
+    assert !fits(68719476736, 1)
+    assert !fits(68719476737, 0)
+    assert workers(0, true) == 0
+    assert workers(3, true) == 3
+    assert pack_workers(32, 262144) == 8
+    assert pack_workers(32, 262145) == 4
+}

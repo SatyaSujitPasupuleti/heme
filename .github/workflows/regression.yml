@@ -1,0 +1,59 @@
+name: Heme
+on:
+  pull_request:
+  push:
+    branches: [main]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  regression:
+    name: Archive regression
+    runs-on: macos-15
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          submodules: true
+          persist-credentials: false
+      - name: Install Blood
+        run: sh scripts/install.sh --version 0.0.25 --root "$PWD/.blood"
+      - name: Build and test
+        run: sh scripts/regression.sh
+
+  engine:
+    name: Blood engine (${{ matrix.os }})
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-24.04, windows-2025]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - name: Install Blood on Linux
+        if: runner.os == 'Linux'
+        run: |
+          sh scripts/install.sh --version 0.0.25 --root "$PWD/.blood"
+          echo "$PWD/.blood/bin" >> "$GITHUB_PATH"
+      - name: Install Blood on Windows
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          $installer = Join-Path $env:RUNNER_TEMP "install-blood.ps1"
+          $root = Join-Path $env:RUNNER_TEMP "blood"
+          $url = "https://raw.githubusercontent.com/anomalyco/blood/v0.0.25/tools/install/install.ps1"
+          Invoke-WebRequest $url -OutFile $installer
+          $expected = "d9d321a1b85fa34f6dd2ba8ebcf2ab4229d657381c043e84cebd7d6b281574df"
+          if ((Get-FileHash $installer).Hash -ne $expected) { throw "Installer checksum mismatch" }
+          pwsh -File $installer -Version 0.0.25 -InstallRoot $root -NoPathUpdate
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          Join-Path $root "bin" | Out-File $env:GITHUB_PATH -Append
+      - name: Check engine
+        working-directory: engine
+        run: blood check
+      - name: Test engine
+        working-directory: engine
+        run: blood test

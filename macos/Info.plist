@@ -1,0 +1,8 @@
+<plist version="1.0"><dict>
+<key>CFBundleExecutable</key><string>Heme</string>
+<key>CFBundleIdentifier</key><string>local.heme.app</string>
+<key>CFBundleDisplayName</key><string>Heme</string>
+<key>CFBundleName</key><string>Heme</string>
+<key>CFBundlePackageType</key><string>APPL</string>
+<key>NSHighResolutionCapable</key><true/>
+</dict></plist>
