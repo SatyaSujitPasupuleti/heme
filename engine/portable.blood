@@ -31,7 +31,7 @@ priv fn flat_name(name: str) -> bool {
 }
 
 priv fn create_output(path: str) -> std.os.Fd needs { std.sys.Fs } fails { std.sys.IoError } {
-    std.sys.Fs.open_mode_os(std.path.OsPath.from_str(path), .CreateNew, 384)?
+    std.sys.Fs.open_mode_os(std.path.OsPath.from_str(path), .ReadWriteCreateNew, 384)?
 }
 
 priv fn copy_stored(src: std.os.Fd, dst: std.os.Fd, offset: u64, size: u64) -> u32
@@ -200,10 +200,15 @@ pub fn main() -> u8 {
             }
             0
         } catch {
-            _ => {
-                std.sys.Stdio.eprintln("ZIP operation failed. Check input, supported limits and destination.")
+            std.sys.IoError { kind, .. } => {
+                std.sys.Stdio.eprintln(kind.message())
                 1
-            }
+            },
+            ZipFailure.InvalidArchive => { std.sys.Stdio.eprintln("Invalid ZIP records"); 1 },
+            ZipFailure.Unsupported => { std.sys.Stdio.eprintln("Unsupported ZIP layout or size"); 1 },
+            ZipFailure.InvalidName => { std.sys.Stdio.eprintln("Invalid or duplicate filename"); 1 },
+            ZipFailure.Integrity => { std.sys.Stdio.eprintln("ZIP integrity check failed"); 1 },
+            ZipFailure.Usage => 2
         }
     }
 }

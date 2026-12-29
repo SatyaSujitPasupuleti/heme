@@ -17,7 +17,12 @@ mib = 1024 * 1024
 
 def timed(*args):
     start = time.perf_counter()
-    child = subprocess.Popen([exe, *args])
+    # A Linux wait4 child can inherit the Python fixture process's high-water
+    # mark at fork. Use a fresh, small GNU time process as the measuring parent.
+    cmd = [exe, *args]
+    if sys.platform == "linux":
+        cmd = ["/usr/bin/time", "-f", "%M", "-o", "peak.txt", *cmd]
+    child = subprocess.Popen(cmd)
     if os.name == "nt":
         # Windows retains peak working set counters until the handle is closed.
         from ctypes import wintypes
@@ -38,12 +43,19 @@ def timed(*args):
         ):
             raise ctypes.WinError()
         peak = usage.peak
+    elif sys.platform == "linux":
+        status = child.wait()
+        peak = int(Path("peak.txt").read_text().splitlines()[-1]) * 1024
     else:
         _, status, usage = os.wait4(child.pid, 0)
         child.returncode = os.waitstatus_to_exitcode(status)
-        peak = usage.ru_maxrss * (1 if sys.platform == "darwin" else 1024)
+        peak = usage.ru_maxrss
     elapsed = time.perf_counter() - start
     print(f"{args[0]} {args[1]} {elapsed:.4f}s peak {peak / mib:.2f} MiB", flush=True)
+    if status != 0 and args[0] == "pack":
+        for i, path in enumerate(args[2:]):
+            probe = subprocess.run([exe, "pack", f"probe{i}.zip", path])
+            print("Isolated member", path.name, probe.returncode)
     assert status == 0 and 0 < peak < 20 * mib
 
 
