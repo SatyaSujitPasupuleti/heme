@@ -51,7 +51,8 @@ CARGO_HOME="$PWD/.cargo" cargo build --manifest-path reference/Cargo.toml --lock
 
 ## Workloads
 
-- ZIP creation runs with `python3 benchmarks/pack_eval.py --runs 3 --tools Heme --profiles mixed large small --output pack-final.json`. Use `sh benchmarks/run-unzip.sh` for extraction.
+- For ZIP creation, run `python3 benchmarks/pack_eval.py --runs 3 --tools Heme --profiles mixed large small --output pack-final.json`. Omit `--tools Heme` to include RustyRAR and ditto. For multi-gigabyte inputs use `--profiles gib binary zip64 changing`.
+- For ZIP extraction, run `sh benchmarks/run-unzip.sh` for the full comparison or `python3 benchmarks/unzip_eval.py --runs 3 --tools Heme --profiles mixed small` for a short check. Run `python3 tests/verify_wide.py` separately to verify ZIP64 offsets beyond 4 GiB. Allow 14 GiB free for that test.
 - For 7Z, allow at least 30 GiB free. Run `sh benchmarks/seven_suite.sh` on fresh fixtures. Verify saved evidence with `python3 benchmarks/report_seven.py`. Native macOS tar lacks protected 7Z support in the tested environment.
 - RAR integration requires the separately licensed RARLAB 6.24 CLI with RAR4 creation support at experiments/rar/rar. Run `python3 tests/test_rar.py`. For multi-gigabyte comparisons run benchmarks/rar_prepare.py, benchmarks/rar_heavy.py and then `python3 benchmarks/rar_eval.py rar-proof 3`. Allow 20 GiB free and substantial disk writes.
 
