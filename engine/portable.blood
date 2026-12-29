@@ -62,7 +62,7 @@ priv fn pack_files(output: str, paths: [str]) needs { std.sys.Fs }
     let scratch = std.compress.deflate.CompressScratch.new()
     let packed = Vec.new<u8>()
     for path in paths {
-        let name = std.path.file_name(path) ?? ""
+        let name = std.path.file_name_in(std.path.host_flavor(), path) ?? ""
         if !flat_name(name) || !names.insert(name.clone()) { fail .InvalidName }
         let src = std.sys.Fs.open(path, .ReadNonBlockNoFollow)?
         defer std.sys.Fs.close_quiet(move src)

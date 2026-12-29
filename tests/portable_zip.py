@@ -55,7 +55,7 @@ def timed(*args):
     if status != 0 and args[0] == "pack":
         for i, path in enumerate(args[2:]):
             probe = subprocess.run([exe, "pack", f"probe{i}.zip", path])
-            print("Isolated member", path.name, probe.returncode)
+            print("Isolated member", ascii(path.name), probe.returncode)
     assert status == 0 and 0 < peak < 20 * mib
 
 
