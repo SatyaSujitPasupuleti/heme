@@ -2,7 +2,7 @@
 
 ## Before merge
 
-Review changes to build scripts, hooks and dependencies before local execution. Check **Archive regression**, **Blood engine (ubuntu-24.04)** and **Blood engine (windows-2025)** on the latest commit. Until GitHub can enforce protection, check all three manually before merging. When available, require pull requests and these checks on the default branch, block force pushes and deletion, and verify the rules with a test branch. Investigate unexpected skips. Keep the Actions token read-only and credentials away from PR code.
+Review changes to build scripts, hooks and dependencies before local execution. Check **Archive regression**, **Blood engine (ubuntu-24.04)** and **Blood engine (windows-2025)** on the latest commit. Keep pull requests and all three checks mandatory on the default branch, including for administrators. Require an up-to-date head and block force pushes and deletion. Investigate unexpected skips. Keep the Actions token read-only and credentials away from PR code.
 
 ## Agent-assisted regression review
 
@@ -17,11 +17,11 @@ The command runs deterministic tests, retains a local log and asks a read-only a
 
 For a suspected regression, reproduce on base and head with identical inputs. Add the smallest failing fixture generator, confirm the fix and rerun adjacent formats. Check decoded bytes, path set, checksums and cleanup after errors. Never replace a failing baseline just to pass.
 
-## Before public visibility
+## Publication and privacy checks
 
 - Obtain the owner’s approval for the visibility change and confirm the [MIT license](../LICENSE) applies only to first-party work. Verify third-party notices, including the [Blood installer license](../vendor/blood/LICENSE).
 - Review every reachable branch, tag, previous Actions log, artifact and release for sensitive material. Run the staged-file check and Gitleaks on both history and a clean export. Review findings without sharing raw logs.
-- Protect the default branch and require the Mac regression and both portable engine checks. Follow [SECURITY.md](../SECURITY.md) while private. After any approved public launch, enable GitHub private vulnerability reporting and verify the reporting button before inviting reports.
+- Verify protection on the default branch and keep GitHub private vulnerability reporting enabled. Check [SECURITY.md](../SECURITY.md) when the reporting process changes.
 - Verify the README from a clean checkout. Review [portable benchmark results](BENCHMARKS.md#portable-zip-results) separately from desktop measurements. Check every portable peak against 10 MiB even when the workflow passes.
 
 ## Release checks

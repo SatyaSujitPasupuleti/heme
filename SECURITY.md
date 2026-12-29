@@ -1,6 +1,6 @@
 # Reporting security issues
 
-Use **Security → Report a vulnerability** if GitHub offers that option for this repository. While Heme is private, contact the repository owner through the private channel used to arrange access. If you lack a private channel, ask the owner for one without sharing technical details.
+On this repository’s GitHub page, open **Security → Advisories → Report a vulnerability**. Submit a private report to the maintainers. If you cannot access the form, ask the owner for a private channel without sharing technical details.
 
 Keep reports out of issues, pull requests, discussions and CI logs. Send the affected revision, operating system, expected behavior and the smallest reproducible example using synthetic data. Omit passwords, keys, personal paths and real archives.
 

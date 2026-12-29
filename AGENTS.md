@@ -2,7 +2,7 @@
 
 ## Privacy and publication
 
-- Keep this repository private. Confirm the owner, remote URL and private visibility before pushing. If any differ from the expected destination, stop.
+- Treat all commits, workflow logs and artifacts as public. Confirm the owner, remote URL and expected visibility before pushing. Stop on any mismatch. Only change visibility with explicit owner approval. Use a topic branch and pull request for changes to protected main.
 - Use the contributor’s GitHub no-reply email for both author and committer. Inspect the final commit metadata. Keep machine names, home paths and personal contact information out of messages and files.
 - Stage individual paths. Include only source, necessary dependencies and licenses, tests, build configuration and maintained documentation. Keep raw measurements, generated reports, fixtures, archives, logs, screenshots, app bundles, local tools and caches out of Git.
 - Review the staged diff and file list. Run `python3 scripts/check-staged.py --all` and scan a clean export of the index with Gitleaks using redaction. Review findings without printing secrets. Automated checks supplement manual review.
