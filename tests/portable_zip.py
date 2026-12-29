@@ -1,0 +1,108 @@
+"""Independent ZIP interoperability and process memory checks for the Blood CLI."""
+
+import ctypes
+import hashlib
+import os
+from pathlib import Path
+import random
+import subprocess
+import sys
+import tempfile
+import time
+import zipfile
+
+exe = Path(sys.argv[1]).resolve()
+mib = 1024 * 1024
+
+
+def timed(*args):
+    start = time.perf_counter()
+    child = subprocess.Popen([exe, *args])
+    if os.name == "nt":
+        # Windows retains peak working set counters until the handle is closed.
+        from ctypes import wintypes
+
+        class Counters(ctypes.Structure):
+            _fields_ = [
+                ("cb", wintypes.DWORD),
+                ("faults", wintypes.DWORD),
+                ("peak", ctypes.c_size_t),
+                ("other", ctypes.c_size_t * 7),
+            ]
+
+        status = child.wait()
+        usage = Counters()
+        usage.cb = ctypes.sizeof(usage)
+        if not ctypes.windll.psapi.GetProcessMemoryInfo(
+            wintypes.HANDLE(int(child._handle)), ctypes.byref(usage), usage.cb
+        ):
+            raise ctypes.WinError()
+        peak = usage.peak
+    else:
+        _, status, usage = os.wait4(child.pid, 0)
+        child.returncode = os.waitstatus_to_exitcode(status)
+        peak = usage.ru_maxrss * (1 if sys.platform == "darwin" else 1024)
+    elapsed = time.perf_counter() - start
+    print(f"{args[0]} {args[1]} {elapsed:.4f}s peak {peak / mib:.2f} MiB", flush=True)
+    assert status == 0 and 0 < peak < 20 * mib
+
+
+def rejected(*args):
+    assert subprocess.run([exe, *args], capture_output=True).returncode != 0
+
+
+def manifest(directory):
+    return {
+        p.name: hashlib.sha256(p.read_bytes()).digest()
+        for p in Path(directory).iterdir()
+    }
+
+
+with tempfile.TemporaryDirectory() as temp:
+    previous = Path.cwd()
+    os.chdir(temp)
+    try:
+        root = Path("source")
+        root.mkdir()
+        rng = random.Random(520)
+        (root / "zeros.txt").write_bytes(b"zip\n" * (mib // 2))
+        (root / "empty").touch()
+        (root / "世界.bin").write_bytes(rng.randbytes(mib))
+        (root / "stream.bin").write_bytes(rng.randbytes(3 * mib + 5))
+        expected = manifest(root)
+        timed("pack", "heme.zip", *sorted(root.iterdir()))
+        with zipfile.ZipFile("heme.zip") as archive:
+            assert len(archive.infolist()) == len(expected)
+            assert {entry.compress_type for entry in archive.infolist()} == {0, 8}
+            assert {
+                name: hashlib.sha256(archive.read(name)).digest()
+                for name in archive.namelist()
+            } == expected
+        timed("unpack", "heme.zip", "roundtrip")
+        assert manifest("roundtrip") == expected
+        with zipfile.ZipFile("other.zip", "w") as archive:
+            for path in sorted(root.iterdir()):
+                archive.write(path, path.name, 0 if path.name == "stream.bin" else 8)
+        timed("unpack", "other.zip", "external")
+        assert manifest("external") == expected
+        rejected("pack", "heme.zip", root / "empty")
+        rejected("unpack", "heme.zip", "roundtrip")
+        assert manifest("roundtrip") == expected
+        rejected("pack", "duplicate.zip", root / "empty", root / "empty")
+        assert not Path("duplicate.zip").exists()
+        for name in ("../escape", "nested/file", "nul.txt"):
+            with zipfile.ZipFile("bad.zip", "w") as archive:
+                archive.writestr("first", b"ok")
+                archive.writestr(name, b"bad")
+            rejected("unpack", "bad.zip", "failed")
+            assert not Path("failed").exists() and not Path("escape").exists()
+        data = bytearray(Path("heme.zip").read_bytes())
+        with zipfile.ZipFile("heme.zip") as archive:
+            info = archive.getinfo("stream.bin")
+            data[info.header_offset + 30 + len(info.filename)] ^= 1
+        Path("bad.zip").write_bytes(data)
+        rejected("unpack", "bad.zip", "failed")
+        assert not Path("failed").exists()
+        print("ZIP interoperability, SHA-256 and rollback passed")
+    finally:
+        os.chdir(previous)

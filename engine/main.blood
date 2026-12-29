@@ -34,7 +34,11 @@ pub fn run(job: u64, mode: i32) -> i32 needs { Archive } {
 }
 
 @export("rr_safe")
-pub fn safe(path: [u8]) -> i32 {
+pub fn export_safe(path: [u8]) -> i32 {
+    safe(path)
+}
+
+priv fn safe(path: [u8]) -> i32 {
     if path.len() == 0 || path[0] == 47 { return 0 }
     let dots: i32 = 0
     for c in path {

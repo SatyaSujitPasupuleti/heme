@@ -10,6 +10,9 @@ parser.add_argument("--runs", type=int, default=3)
 parser.add_argument("--tools", nargs="+", default=["Heme", "RustyRAR", "ditto"])
 parser.add_argument("--profiles", nargs="+", default=["zip64", "gib", "binary"])
 parser.add_argument("--output", default="pack-trials.json")
+parser.add_argument(
+    "--baseline", type=Path, help="Prior Heme executable for the before trials"
+)
 args = parser.parse_args()
 tools = {
     "before": Path("experiments/before20").resolve(),
@@ -17,6 +20,8 @@ tools = {
     "RustyRAR": Path("reference/target/release/rustyrar").resolve(),
     "ditto": Path("/usr/bin/ditto"),
 }
+if args.baseline:
+    tools["before"] = args.baseline.resolve()
 records = []
 for profile in args.profiles:
     with tempfile.TemporaryDirectory() as d:

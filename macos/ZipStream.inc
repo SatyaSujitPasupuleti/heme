@@ -238,39 +238,15 @@ typedef struct {
 #pragma pack(pop)
 
 static BOOL emitHeader(FILE *dst, Item *it, BOOL central) {
-    Central c = it->h;
-    Extra x = {.tag = 1};
-    int n = 0;
-    if (it->size >= 0xff000000ULL) {
-        c.f.size = c.f.packed = UINT32_MAX;
-        x.v[n++] = it->size;
-        x.v[n++] = it->packed;
-    } else {
-        if (it->packed >= UINT32_MAX)
-            return NO;
-        c.f.size = it->size;
-        c.f.packed = it->packed;
-    }
-    if (central && it->offset >= UINT32_MAX) {
-        c.offset = UINT32_MAX;
-        x.v[n++] = it->offset;
-    } else
-        c.offset = it->offset;
-    if (n) {
-        x.length = n * 8;
-        c.f.extra = 4 + x.length;
-        c.f.version = 45;
-        c.creator = 0x032d;
-    }
-    Local l = {0x04034b50, c.f};
-    if (central)
-        fwrite(&c, 1, sizeof c, dst);
-    else
-        fwrite(&l, 1, sizeof l, dst);
-    fwrite(it->name, 1, c.f.names, dst);
-    if (n)
-        fwrite(&x, 1, c.f.extra, dst);
-    return !ferror(dst);
+    unsigned char wire[sizeof(Central) + sizeof(Extra)];
+    const size_t fixed = central ? sizeof(Central) : sizeof(Local);
+    const Fields f = it->h.f;
+    size_t len = rr_zip_header(wire, sizeof wire, central, f.names, f.method, f.crc, it->size,
+                               it->packed, it->offset, it->h.attrs);
+    if (len < fixed)
+        return NO;
+    return fwrite(wire, 1, fixed, dst) == fixed && fwrite(it->name, 1, f.names, dst) == f.names &&
+           fwrite(wire + fixed, 1, len - fixed, dst) == len - fixed;
 }
 
 static BOOL emitDirectory(FILE *dst, Item *items, size_t count) {
@@ -300,25 +276,12 @@ static BOOL emitDirectory(FILE *dst, Item *items, size_t count) {
 // Resolve only canonical ZIP64 extras. Unknown metadata stays on the system reader.
 static BOOL resolveWide(Fields f, uint32_t offset, const unsigned char *bytes, uint64_t *size,
                         uint64_t *packed, uint64_t *where) {
-    *size = f.size;
-    *packed = f.packed;
-    *where = offset;
-    int n = (f.size == UINT32_MAX) + (f.packed == UINT32_MAX) + (offset == UINT32_MAX);
-    if (n == 0)
-        return !f.extra;
-    if (f.extra != 4 + 8 * n)
+    uint64_t values[3];
+    if (!rr_zip_sizes(bytes, f.extra, f.size, f.packed, offset, values, 3))
         return NO;
-    Extra x = {0};
-    memcpy(&x, bytes, f.extra);
-    if (x.tag != 1 || x.length != 8 * n)
-        return NO;
-    int j = 0;
-    if (f.size == UINT32_MAX)
-        *size = x.v[j++];
-    if (f.packed == UINT32_MAX)
-        *packed = x.v[j++];
-    if (offset == UINT32_MAX)
-        *where = x.v[j++];
+    *size = values[0];
+    *packed = values[1];
+    *where = values[2];
     return YES;
 }
 
