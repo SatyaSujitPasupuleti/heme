@@ -4,6 +4,8 @@ on:
   push:
     branches: [main]
   workflow_dispatch:
+env:
+  HEME_LARGE_ZIP: ${{ github.event_name == 'workflow_dispatch' }}
 permissions:
   contents: read
 jobs:

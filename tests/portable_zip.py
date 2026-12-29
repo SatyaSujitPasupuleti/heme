@@ -51,11 +51,10 @@ def timed(*args):
         child.returncode = os.waitstatus_to_exitcode(status)
         peak = usage.ru_maxrss
     elapsed = time.perf_counter() - start
-    print(f"{args[0]} {args[1]} {elapsed:.4f}s peak {peak / mib:.2f} MiB", flush=True)
-    if status != 0 and args[0] == "pack":
-        for i, path in enumerate(args[2:]):
-            probe = subprocess.run([exe, "pack", f"probe{i}.zip", path])
-            print("Isolated member", ascii(path.name), probe.returncode)
+    print(
+        f"{args[0]} {Path(args[1]).name} {elapsed:.4f}s peak {peak / mib:.2f} MiB",
+        flush=True,
+    )
     assert status == 0 and 0 < peak < 20 * mib
 
 
@@ -68,6 +67,58 @@ def manifest(directory):
         p.name: hashlib.sha256(p.read_bytes()).digest()
         for p in Path(directory).iterdir()
     }
+
+
+def digest(stream):
+    result = hashlib.sha256()
+    while chunk := stream.read(mib):
+        result.update(chunk)
+    return result.digest()
+
+
+def large_trial(method):
+    # Use independent temporary roots to bound disk use on hosted runners.
+    with tempfile.TemporaryDirectory(dir=".") as folder:
+        root = Path(Path(folder).name)
+        expected = {}
+        if method == zipfile.ZIP_STORED:
+            label = "stored"
+            rng = random.Random(501)
+            source = root / "payload.bin"
+            checksum = hashlib.sha256()
+            with source.open("wb") as f:
+                for _ in range(2096):
+                    block = rng.randbytes(mib)
+                    checksum.update(block)
+                    f.write(block)
+            expected[source.name] = checksum.digest()
+        else:
+            label = "deflate"
+            block = b"100,archive,ok,1" * (2 * mib // 16)
+            for i in range(1025):
+                source = root / f"part{i}.csv"
+                data = i.to_bytes(4, "little") + block[4:]
+                source.write_bytes(data)
+                expected[source.name] = hashlib.sha256(data).digest()
+        packed = root / f"{label}.zip"
+        timed("pack", packed, *sorted(root.iterdir()))
+        print(label, "archive bytes", packed.stat().st_size, flush=True)
+        with zipfile.ZipFile(packed) as archive:
+            assert len(archive.infolist()) == len(expected)
+            assert set(archive.namelist()) == set(expected)
+            for info in archive.infolist():
+                assert info.compress_type == method
+                with archive.open(info) as reader:
+                    assert digest(reader) == expected[info.filename]
+        for name in expected:
+            (root / name).unlink()
+        out = root / "out"
+        timed("unpack", packed, out)
+        assert {p.name for p in out.iterdir()} == set(expected)
+        for path in out.iterdir():
+            with path.open("rb") as f:
+                assert digest(f) == expected[path.name]
+        print(label, "multi-GiB verified", flush=True)
 
 
 with tempfile.TemporaryDirectory() as temp:
@@ -116,5 +167,8 @@ with tempfile.TemporaryDirectory() as temp:
         rejected("unpack", "bad.zip", "failed")
         assert not Path("failed").exists()
         print("ZIP interoperability, SHA-256 and rollback passed")
+        if os.environ.get("HEME_LARGE_ZIP") == "true":
+            large_trial(zipfile.ZIP_DEFLATED)
+            large_trial(zipfile.ZIP_STORED)
     finally:
         os.chdir(previous)

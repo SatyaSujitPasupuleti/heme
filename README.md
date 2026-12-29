@@ -14,7 +14,7 @@ Other formats depend on macOS libarchive. This prototype supports up to 500,000 
 
 ## Portability
 
-The goal is an all-Blood application for macOS, Linux and Windows. Today the desktop build requires macOS. CI runs the native archive suite on macOS and checks the shared Blood engine separately on Linux and Windows.
+The goal is an all-Blood application for macOS, Linux and Windows. Today the desktop build requires macOS. The [portable ZIP preview](docs/ZIP.md) builds directly from Blood on macOS, Linux and Windows. CI checks compression, extraction, data integrity and peak memory on all three systems.
 
 ## Repository map
 
