@@ -17,6 +17,13 @@ The command runs deterministic tests, retains a local log and asks a read-only a
 
 For a suspected regression, reproduce on base and head with identical inputs. Add the smallest failing fixture generator, confirm the fix and rerun adjacent formats. Check decoded bytes, path set, checksums and cleanup after errors. Never replace a failing baseline just to pass.
 
+## Before public visibility
+
+- Obtain the owner’s approval for the visibility change and first-party licensing terms. Verify third-party notices, including the [Blood installer license](../vendor/blood/LICENSE).
+- Review every reachable branch, tag, previous Actions log, artifact and release for sensitive material. Run the staged-file check and Gitleaks on both history and a clean export. Review findings without sharing raw logs.
+- Protect the default branch and require the Mac regression and both portable engine checks. Set up a private vulnerability reporting channel and document how to use it before inviting reports.
+- Verify the README from a clean checkout. Review [portable benchmark results](BENCHMARKS.md#portable-zip-results) separately from desktop measurements. Check every portable peak against 10 MiB even when the workflow passes.
+
 ## Release checks
 
 - With the separately installed RAR fixture generator, run python3 tests/test_rar.py and python3 tests/test_password.py.

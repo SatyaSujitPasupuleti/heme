@@ -1,0 +1,136 @@
+namespace engine
+
+// ZIP record fields are little endian even on hosts with different alignment.
+// The caller scatters the name between the fixed bytes and the optional extra.
+priv const ZIP_SENTINEL: u64 = 0xffff_ffff
+// Reserve room for Deflate expansion before the streaming writer knows its size.
+priv const ZIP_WIDE: u64 = 0xff00_0000
+
+@export("rr_zip_header")
+pub fn export_zip_header(mut dst: [u8], central: bool, names: u16, method: u16,
+                  crc: u32, size: u64, packed: u64, offset: u64, attrs: u32) -> u64 {
+    zip_header(mut dst, central, names, method, crc, size, packed, offset, attrs)
+}
+
+priv fn zip_header(mut dst: [u8], central: bool, names: u16, method: u16,
+                  crc: u32, size: u64, packed: u64, offset: u64, attrs: u32) -> u64 {
+    let wide = size >= ZIP_WIDE
+    let distant = central && offset >= ZIP_SENTINEL
+    let fixed: u64 = if central { 46 } else { 30 }
+    let end = fixed
+    if wide || distant {
+        end = end + 4
+        if wide { end = end + 16 }
+        if distant { end = end + 8 }
+    }
+    if dst.len() < end || names == 0 || (!wide && packed >= ZIP_SENTINEL) { return 0 }
+    let v: u16 = if wide || distant { 45 } else { 20 }
+    let base: u64 = if central { 6 } else { 4 }
+    if central {
+        std.bytes.store_u32_le_slice(mut dst, 0, 0x02014b50)
+        std.bytes.store_u16_le_slice(mut dst, 4, 0x0300u16 | v)
+        std.bytes.store_u32_le_slice(mut dst, 32, 0)
+        std.bytes.store_u16_le_slice(mut dst, 36, 0)
+        std.bytes.store_u32_le_slice(mut dst, 38, attrs)
+        std.bytes.store_u32_le_slice(mut dst, 42, if distant { 0xffff_ffffu32 } else { offset.to_u32() })
+    } else {
+        std.bytes.store_u32_le_slice(mut dst, 0, 0x04034b50)
+    }
+    std.bytes.store_u16_le_slice(mut dst, base, v)
+    std.bytes.store_u16_le_slice(mut dst, base + 2, 2048)
+    std.bytes.store_u16_le_slice(mut dst, base + 4, method)
+    std.bytes.store_u32_le_slice(mut dst, base + 6, 0x00210000)
+    std.bytes.store_u32_le_slice(mut dst, base + 10, crc)
+    std.bytes.store_u32_le_slice(mut dst, base + 14, if wide { 0xffff_ffffu32 } else { packed.to_u32() })
+    std.bytes.store_u32_le_slice(mut dst, base + 18, if wide { 0xffff_ffffu32 } else { size.to_u32() })
+    std.bytes.store_u16_le_slice(mut dst, base + 22, names)
+    std.bytes.store_u16_le_slice(mut dst, base + 24, (end - fixed).to_u16())
+    if end > fixed {
+        std.bytes.store_u16_le_slice(mut dst, fixed, 1)
+        std.bytes.store_u16_le_slice(mut dst, fixed + 2, (end - fixed - 4).to_u16())
+        if wide {
+            std.bytes.store_u64_le_slice(mut dst, fixed + 4, size)
+            std.bytes.store_u64_le_slice(mut dst, fixed + 12, packed)
+        }
+        if distant { std.bytes.store_u64_le_slice(mut dst, end - 8, offset) }
+    }
+    end
+}
+
+// ZIP64 extra values appear only for sentinel fields, in this order.
+@export("rr_zip_sizes")
+pub fn export_zip_sizes(extra: [u8], size: u32, packed: u32, offset: u32, mut values: [u64]) -> bool {
+    zip_sizes(extra, size, packed, offset, mut values)
+}
+
+priv fn zip_sizes(extra: [u8], size: u32, packed: u32, offset: u32, mut values: [u64]) -> bool {
+    if values.len() != 3 { return false }
+    values[0] = size.to_u64()
+    values[1] = packed.to_u64()
+    values[2] = offset.to_u64()
+    let cursor: u64 = 0
+    let i: u64 = 0
+    while i < 3 {
+        if values[i] == ZIP_SENTINEL {
+            if cursor == 0 {
+                if extra.len() < 12 || std.bytes.load_u16_le(extra, 0) != 1 ||
+                   std.bytes.load_u16_le(extra, 2).to_u64() != extra.len() - 4 { return false }
+                cursor = 4
+            }
+            if cursor + 8 > extra.len() { return false }
+            values[i] = std.bytes.load_u64_le(extra, cursor)
+            cursor = cursor + 8
+        }
+        i = i + 1
+    }
+    cursor == extra.len()
+}
+
+// Validate the portable, single-disk subset before any payload is decoded.
+@export("rr_zip_entry")
+pub fn export_zip_entry(record: [u8], name_limit: u64) -> bool {
+    zip_entry(record, name_limit)
+}
+
+priv fn zip_entry(record: [u8], name_limit: u64) -> bool {
+    if record.len() < 46 || std.bytes.load_u32_le(record, 0) != 0x02014b50 { return false }
+    let flags = std.bytes.load_u16_le(record, 8)
+    let codec = std.bytes.load_u16_le(record, 10)
+    let names = std.bytes.load_u16_le(record, 28).to_u64()
+    let extra = std.bytes.load_u16_le(record, 30).to_u64()
+    let kind = std.bytes.load_u16_le(record, 40) & 0xf000u16
+    if (flags & 0xf7ffu16) != 0 || (codec != 0 && codec != 8) ||
+       std.bytes.load_u32_le(record, 32) != 0 || names == 0 || names >= name_limit ||
+       46 + names + extra > record.len() ||
+       (kind != 0 && kind != 0x8000 && kind != 0x4000) { return false }
+    safe(record[46..46 + names]) == 1
+}
+
+test "classic and ZIP64 headers use the same layout as the decoder" {
+    let h = [0u8; 74]
+    let sizes = [0u64; 3]
+    assert zip_header(mut h, true, 1, 8, 42, 500, 200, 0, 0) == 46
+    h[46] = 97
+    assert zip_entry(h[0..47], 1024)
+    assert !zip_entry(h[0..46], 1024)
+    h[8] = 1
+    assert !zip_entry(h, 1024)
+    assert zip_header(mut h, true, 1, 0, 0, 5368709120, 5368709120, 6000000000, 0) == 74
+    assert zip_sizes(h[46..74], 0xffffffff, 0xffffffff, 0xffffffff, mut sizes)
+    assert sizes[0] == 5368709120 && sizes[1] == 5368709120 && sizes[2] == 6000000000
+    assert !zip_sizes(h[46..73], 0xffffffff, 0xffffffff, 0xffffffff, mut sizes)
+    assert zip_header(mut h, true, 3, 0, 0, 42, 42, 4294967295, 0) == 58
+    assert zip_sizes(h[46..58], 42, 42, 0xffffffff, mut sizes)
+    assert sizes[2] == 4294967295
+}
+
+test "ZIP64 end records preserve large counts and offsets" {
+    let end = std.bytes.Bytes.new()
+    end_records(mut end, 4294967300, 65536, true)
+    assert end.len() == 98
+    assert std.bytes.load_u64_le(end, 32) == 65536
+    assert std.bytes.load_u64_le(end, 48) == 4294967300
+    assert std.bytes.load_u64_le(end, 64) == 4294967300
+    assert std.bytes.load_u16_le(end, 84) == 65535
+    assert std.bytes.load_u32_le(end, 92) == 0xffffffff
+}

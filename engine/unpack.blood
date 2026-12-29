@@ -1,0 +1,257 @@
+namespace engine
+
+priv struct Directory { start: u64, length: u64, count: u64 }
+priv struct Member {
+    name: str, offset: u64, packed: u64, plain: u64,
+    method: u16, flags: u16, crc: u32,
+}
+
+priv fn directory(fd: std.os.Fd) -> Directory needs { std.sys.Fs }
+    fails { std.sys.IoError, ZipFailure } {
+    let size = std.sys.Fs.size(fd)?
+    if size < 22 { fail .InvalidArchive }
+    let n = if size >= 98 { 98u64 } else { 22u64 }
+    let tail = std.sys.Fs.read_exact_at(fd, size - n, n)?
+    let end = tail[n - 22..n]
+    let count = std.bytes.load_u16_le(end, 8).to_u64()
+    let length = std.bytes.load_u32_le(end, 12).to_u64()
+    let start = std.bytes.load_u32_le(end, 16).to_u64()
+    if std.bytes.load_u32_le(end, 0) != 0x06054b50 || std.bytes.load_u32_le(end, 4) != 0 ||
+       std.bytes.load_u16_le(end, 10).to_u64() != count || std.bytes.load_u16_le(end, 20) != 0 {
+        fail .InvalidArchive
+    }
+    let stop = size - 22
+    if start == ZIP_SENTINEL || length == ZIP_SENTINEL || start + length != stop {
+        if n < 98 || std.bytes.load_u32_le(tail, 0) != 0x06064b50 ||
+           std.bytes.load_u64_le(tail, 4) != 44 || std.bytes.load_u64_le(tail, 16) != 0 ||
+           std.bytes.load_u32_le(tail, 56) != 0x07064b50 || std.bytes.load_u32_le(tail, 60) != 0 ||
+           std.bytes.load_u64_le(tail, 64) != size - 98 || std.bytes.load_u32_le(tail, 72) != 1 {
+            fail .InvalidArchive
+        }
+        let entries = std.bytes.load_u64_le(tail, 32)
+        let bytes = std.bytes.load_u64_le(tail, 40)
+        let offset = std.bytes.load_u64_le(tail, 48)
+        if std.bytes.load_u64_le(tail, 24) != entries || (count != 65535 && count != entries) ||
+           (length != ZIP_SENTINEL && length != bytes) ||
+           (start != ZIP_SENTINEL && start != offset) { fail .InvalidArchive }
+        count = entries
+        start = offset
+        length = bytes
+        stop = size - 98
+    }
+    if start > stop || length != stop - start || count > COUNT_LIMIT || count * 46 > length {
+        fail .InvalidArchive
+    }
+    Directory { start, length, count }
+}
+
+// Read adjacent local headers together when members are densely packed.
+priv struct HeaderWindow {
+    start: u64 = 0,
+    data: std.bytes.Bytes,
+}
+
+priv fn read_member(fd: std.os.Fd, record: [u8], expected: u64, stop: u64,
+                    mut window: HeaderWindow)
+    -> Member needs { std.sys.Fs } fails { std.sys.IoError, ZipFailure } {
+    if !zip_entry(record, 256) || (std.bytes.load_u16_le(record, 40) & 0xf000u16) == 0x4000 {
+        fail .InvalidArchive
+    }
+    let n = std.bytes.load_u16_le(record, 28).to_u64()
+    let extra = std.bytes.load_u16_le(record, 30).to_u64()
+    let flags = std.bytes.load_u16_le(record, 8)
+    let method = std.bytes.load_u16_le(record, 10)
+    let crc = std.bytes.load_u32_le(record, 16)
+    let values = [0u64; 3]
+    if !zip_sizes(record[46 + n..46 + n + extra], std.bytes.load_u32_le(record, 24),
+        std.bytes.load_u32_le(record, 20), std.bytes.load_u32_le(record, 42), mut values) ||
+        values[2] != expected || expected > stop || 30 + n > stop - expected { fail .InvalidArchive }
+    let plain = values[0]
+    let packed = values[1]
+    let raw = record[46..46 + n]
+    let name = std.text.from_utf8_slice(raw) ?? ""
+    if !flat_name(name) { fail .InvalidName }
+    let end = expected + 30 + n
+    if end > window.start + window.data.len() {
+        let count = 30 + n
+        if packed < 16384 {
+            count = if stop - expected < 65536 { stop - expected } else { 65536u64 }
+        }
+        window.start = expected
+        window.data.clear()
+        if std.sys.Fs.read_at(fd, expected, count, mut window.data)? != count { fail .Integrity }
+    }
+    let local = window.data.view_range(expected - window.start, end - window.start)
+    let x = std.bytes.load_u16_le(local, 28).to_u64()
+    if std.bytes.load_u32_le(local, 0) != 0x04034b50 || std.bytes.load_u16_le(local, 6) != flags ||
+       std.bytes.load_u16_le(local, 8) != method || std.bytes.load_u32_le(local, 14) != crc ||
+       std.bytes.load_u16_le(local, 26).to_u64() != n || x > 20 || 30 + n + x > stop - expected ||
+       std.bytes.common_prefix_len(local[30..30 + n], raw) != n { fail .InvalidArchive }
+    let offset = expected + 30 + n + x
+    let ext = if x == 0 { Vec.new<u8>() } else { std.sys.Fs.read_exact_at(fd, offset - x, x)? }
+    if !zip_sizes(ext, std.bytes.load_u32_le(local, 22), std.bytes.load_u32_le(local, 18),
+                  0, mut values) || plain != values[0] || packed != values[1] ||
+       packed > stop - offset || (method == 0 && plain != packed) { fail .InvalidArchive }
+    Member { name, offset, packed, plain, method, flags, crc }
+}
+
+// Store length is bounded by the checked input span. For Deflate, cap
+// speculative allocation until the advertised length has been validated.
+priv fn can_reserve(method: u16, size: u64) -> bool {
+    method == 0 || size <= 8388608
+}
+
+test "limit upfront allocation for compressed entries" {
+    assert can_reserve(8, 8388608)
+    assert !can_reserve(8, 8388609)
+    assert can_reserve(0, 4294967296)
+}
+
+// Reserve only a new destination. Both hints are optional. The decoder
+// must still emit exactly the declared length and verify its checksum.
+priv fn create_member(path: str, m: Member) -> std.os.Fd
+    needs { std.sys.Fs, std.os.Libc } fails { std.sys.IoError } {
+    let fd = std.sys.Fs.open_mode_os(std.path.OsPath.from_str(path), .CreateNew, 384)?
+    let size = m.plain
+    if !can_reserve(m.method, size) { return move fd }
+    if std.os.target() is .Windows {
+        if size >= 1048576 { std.sys.Fs.truncate(fd, size) ?? () }
+    } else if std.os.target() is .MacOs {
+        if size >= 67108864 { std.os.preallocate(fd, size) ?? () }
+    }
+    move fd
+}
+
+priv fn extract_lane(fd: std.os.Fd, output: str, batch: [Member], lane: u64, stride: u64)
+    needs { std.sys.Fs, std.tasks.Tasks, std.os.Libc } fails { std.sys.IoError, ZipFailure } {
+    let scratch = std.compress.deflate.InflateScratch.new()
+    let payload = Vec.new<u8>()
+    // Reuse tables and buffers within the lane, never the member history.
+    let state = inflater()
+    let input = std.bytes.Bytes.new()
+    let output_bytes = std.bytes.Bytes.with_capacity(FLUSH + HISTORY + 65536)
+    let i = lane
+    while i < batch.len() {
+        let m = batch[i]
+        let out = create_member("$output/${m.name}", m)?
+        defer std.sys.Fs.close(move out)?
+        if m.method == 0 {
+            let crc = if stride == 1 && m.plain >= 67108864 {
+                extract_stored(fd, out, m)?
+            } else { copy_stored(fd, out, m.offset, m.plain, false)? }
+            if crc != m.crc { fail .Integrity }
+        } else if m.plain <= SLAB && m.packed <= SLAB {
+            let bytes = std.sys.Fs.read_exact_at(fd, m.offset, m.packed)?
+            let opts = std.compress.deflate.Options { max_out: m.plain, size_hint: m.plain }
+            payload.clear()
+            let decoded = try {
+                std.compress.deflate.inflate_consumed_with_scratch_into(
+                    bytes, opts, 32768, mut scratch, mut payload)?
+            } catch { _ => { fail .Integrity } }
+            if decoded.consumed != m.packed || payload.len() != m.plain ||
+               std.hash.crc32(payload) != m.crc { fail .Integrity }
+            std.sys.Fs.write_all(out, payload)?
+        } else if inflate_file(fd, out, m.offset, m.packed, m.plain,
+                               mut state, mut input, mut output_bytes)? != m.crc {
+            fail .Integrity
+        }
+        i = i + stride
+    }
+}
+
+priv fn unpack_files(input: str, output: str) needs { std.sys.Fs, std.tasks.Tasks, std.os.Libc }
+    fails { std.sys.IoError, ZipFailure } {
+    let fd = std.sys.Fs.open(input, .ReadNonBlockNoFollow)?
+    defer std.sys.Fs.close_quiet(move fd)
+    let dir = directory(fd)?
+    std.sys.Fs.create_dir_mode(output, 448)?
+    errdefer { std.sys.Fs.remove_tree(output) ?? () }
+    let pos: u64 = 0
+    let count: u64 = 0
+    let offset: u64 = 0
+    let total: u64 = 0
+    let window = HeaderWindow { data: std.bytes.Bytes.new() }
+    while count < dir.count {
+        let want = if dir.length - pos > 65536 { 65536u64 } else { dir.length - pos }
+        let index = std.sys.Fs.read_exact_at(fd, dir.start + pos, want)?
+        let batch = Vec.new<Member>()
+        let cursor: u64 = 0
+        while count < dir.count && cursor + 46 <= want && batch.len() < 512 {
+            let n = 46 + std.bytes.load_u16_le(index, cursor + 28).to_u64() +
+                    std.bytes.load_u16_le(index, cursor + 30).to_u64()
+            if n > want - cursor { break }
+            let member = read_member(fd, index[cursor..cursor + n], offset, dir.start, mut window)?
+            if member.plain > TOTAL_LIMIT - total { fail .Unsupported }
+            total = total + member.plain
+            offset = member.offset + member.packed
+            batch.push(move member)
+            cursor = cursor + n
+            count = count + 1
+        }
+        if cursor == 0 { fail .InvalidArchive }
+        pos = pos + cursor
+        if batch.len() == 1 { extract_lane(fd, output, batch, 0, 1)? }
+        else if batch.len() >= 4 {
+            all {
+                extract_lane(fd, output, batch, 0, 4)?,
+                extract_lane(fd, output, batch, 1, 4)?,
+                extract_lane(fd, output, batch, 2, 4)?,
+                extract_lane(fd, output, batch, 3, 4)?
+            }
+        } else {
+            all {
+                extract_lane(fd, output, batch, 0, 2)?,
+                extract_lane(fd, output, batch, 1, 2)?
+            }
+        }
+    }
+    if pos != dir.length || offset != dir.start { fail .InvalidArchive }
+}
+
+// Overlap positioned reads with ordered CRC and output. Only a single
+// large Store member can use both buffers, never each parallel lane.
+priv const TRANSFER: u64 = 1048576
+
+priv fn next_size(left: u64) -> u64 {
+    if left > TRANSFER { TRANSFER } else { left }
+}
+
+priv fn write_checked(dst: std.os.Fd, block: [u8], crc: u32) -> u32
+    needs { std.sys.Fs } fails { std.sys.IoError } {
+    let updated = std.hash.crc32_from(crc, block)
+    std.sys.Fs.write_all(dst, block)?
+    updated
+}
+
+priv fn extract_stored(src: std.os.Fd, dst: std.os.Fd, m: Member) -> u32
+    needs { std.sys.Fs, std.tasks.Tasks } fails { std.sys.IoError, ZipFailure } {
+    let a = std.bytes.Bytes.with_capacity(TRANSFER)
+    let b = std.bytes.Bytes.with_capacity(TRANSFER)
+    let pos = next_size(m.plain)
+    if std.sys.Fs.read_at(src, m.offset, pos, mut a)? != pos { fail .Integrity }
+    let crc: u32 = 0
+    while pos < m.plain {
+        let n = next_size(m.plain - pos)
+        let updated = scope {
+            let writing = fork { write_checked(dst, a, crc)? }
+            b.clear()
+            let result = try std.sys.Fs.read_at(src, m.offset + pos, n, mut b)
+            let written = std.tasks.Task.join(move writing)?
+            if result? != n { fail .Integrity }
+            written
+        }
+        crc = updated
+        pos = pos + n
+        let tmp = move a
+        a = move b
+        b = move tmp
+    }
+    write_checked(dst, a, crc)?
+}
+
+test "stored read boundary includes the last partial transfer" {
+    assert next_size(TRANSFER + 1) == TRANSFER
+    assert next_size(TRANSFER) == TRANSFER
+    assert next_size(1) == 1
+    assert next_size(0) == 0
+}

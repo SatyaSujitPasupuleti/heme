@@ -423,7 +423,7 @@ static int unpack(NSURL *input, NSURL *out) {
     size_t pos = 0, expected = 0;
     for (int i = 0; i < end.count; i++) {
         Item *it = items + i;
-        if (pos + sizeof(Central) > end.length)
+        if (!rr_zip_entry(index + pos, end.length - pos, PATH_MAX))
             goto done;
         memcpy(&it->h, index + pos, sizeof(Central));
         pos += sizeof(Central);
@@ -431,11 +431,7 @@ static int unpack(NSURL *input, NSURL *out) {
         Fields f = c.f;
         int type = (c.attrs >> 16) & S_IFMT;
         uint64_t where;
-        if (c.magic != 0x02014b50 || c.disk || c.comment || !f.names || f.names >= PATH_MAX ||
-            pos + f.names + f.extra > end.length || (f.flags & ~2048) ||
-            (f.method != 8 && f.method != 0) || (type && type != S_IFREG && type != S_IFDIR) ||
-            !rr_safe(index + pos, f.names) ||
-            !resolveWide(f, c.offset, index + pos + f.names, &it->size, &it->packed, &where) ||
+        if (!resolveWide(f, c.offset, index + pos + f.names, &it->size, &it->packed, &where) ||
             where != expected || (!f.method && it->size != it->packed) || !rr_fits(total, it->size))
             goto done;
         total += it->size;

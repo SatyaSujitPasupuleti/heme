@@ -4,6 +4,8 @@ on:
   push:
     branches: [main]
   workflow_dispatch:
+env:
+  HEME_LARGE_ZIP: ${{ github.event_name == 'workflow_dispatch' }}
 permissions:
   contents: read
 jobs:
@@ -57,3 +59,8 @@ jobs:
       - name: Test engine
         working-directory: engine
         run: blood test
+      - name: Build portable ZIP command
+        working-directory: engine
+        run: blood build engine.main -o heme-zip.exe
+      - name: Verify ZIP interoperability and peak memory
+        run: python tests/portable_zip.py engine/heme-zip.exe

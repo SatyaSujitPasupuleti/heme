@@ -1,10 +1,10 @@
 # Heme on Linux and Windows
 
-**Start with a Linux x86-64 command-line port and test the Windows x64 linker in parallel.** Heme currently ships an Apple silicon macOS application. Both its window and its command-line modes live in [App.m](../macos/App.m) and link Cocoa. The existing executable cannot run natively on Linux or Windows. This is a source and upstream documentation review. No Windows or Linux builds, benchmarks or device authentication tests were run.
+The [portable Blood CLI](ZIP.md) builds and runs on Windows x64 and Linux x86-64. [Hosted evaluations](BENCHMARKS.md#portable-zip-results) cover plain ZIP creation and extraction on both systems. The desktop app, its internal CLI, encrypted archives and native authentication still depend on the macOS host. The remaining sections describe proposed desktop work.
 
 ## Platform readiness
 
-The [Blood 0.0.25 release assets](https://github.com/anomalyco/blood/releases/expanded_assets/v0.0.25) include Linux x86-64, Linux arm64 and Windows x86-64 toolchains. [Rust supports all three targets](https://doc.rust-lang.org/rustc/platform-support.html). The project still needs a host implementation on each.
+The [Blood 0.0.25 release assets](https://github.com/anomalyco/blood/releases/expanded_assets/v0.0.25) include Linux x86-64, Linux arm64 and Windows x86-64 toolchains. [Rust supports all three targets](https://doc.rust-lang.org/rustc/platform-support.html). The desktop app still needs a host implementation on each.
 
 | Target | Upstream evidence | First milestone |
 |---|---|---|
@@ -24,4 +24,4 @@ The [Blood 0.0.25 release assets](https://github.com/anomalyco/blood/releases/ex
 
 - Exchange archives in both directions across the three systems. Cover ZIP64, ordinary and encrypted 7Z, encrypted headers, solid RAR4/5, nested Unicode paths, empty folders, selective extraction, wrong passwords and damaged data. Verify every path, size and SHA-256 against the source, with no partial destination on failure.
 - Keep exclusive creation and private staging. Test case collisions, symlinks, [Windows device names and trailing dots](https://learn.microsoft.com/en-us/windows/win32/fileio/naming-a-file), drive and UNC paths, alternate streams and [junctions or reparse points](https://learn.microsoft.com/en-us/windows/win32/fileio/reparse-points). Reject unsafe entries before publishing any files.
-- Extend [measure.py](../benchmarks/measure.py), which currently requires Darwin. Convert [Linux peak RSS](https://man7.org/linux/man-pages/man2/getrusage.2.html) from KiB and [Windows peak working set](https://learn.microsoft.com/en-us/windows/win32/api/psapi/ns-psapi-process_memory_counters) from bytes to MiB. Track each OS separately. Test the under-20 MiB CLI goal per workload, including multi-GiB mixed and compressed-only inputs and thousands of small files. Track temporary storage separately. Report unsupported comparisons explicitly.
+- Extend [measure.py](../benchmarks/measure.py), which currently requires Darwin. Convert [Linux peak RSS](https://man7.org/linux/man-pages/man2/getrusage.2.html) from KiB and [Windows peak working set](https://learn.microsoft.com/en-us/windows/win32/api/psapi/ns-psapi-process_memory_counters) from bytes to MiB. Track each OS separately. Apply the 10 MiB portable ZIP target and 20 MiB wider engine target per workload, including multi-GiB mixed and compressed-only inputs and thousands of small files. Track temporary storage separately. Report unsupported comparisons explicitly.

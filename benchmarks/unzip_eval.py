@@ -30,7 +30,12 @@ parser.add_argument("--runs", type=int, default=3)
 parser.add_argument("--output", default="unzip-results.json")
 parser.add_argument("--prepare", action="store_true")
 parser.add_argument("--cache", type=Path)
+parser.add_argument(
+    "--baseline", type=Path, help="Prior Heme executable for the before trials"
+)
 args = parser.parse_args()
+if args.baseline:
+    tools["before"] = args.baseline.resolve()
 if args.runs < 1:
     parser.error("--runs must be positive")
 

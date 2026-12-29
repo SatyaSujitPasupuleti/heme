@@ -9,7 +9,7 @@ All first-party implementation in Blood, with a complete desktop app and command
 - Keep the shared Blood tests running on all three systems. Then test archive interchange in both directions across every OS pair.
 
 - Verify every output against its source and leave no partial files on failure.
-- Keep measured engine peak RSS below 20 MiB on supported benchmark profiles.
+- Keep portable ZIP below 10 MiB per process and other measured engine profiles below 20 MiB. Automate the stricter ZIP gate and investigate Windows stored extraction and macOS many-file variance.
 - Improve repetitive 7Z compression time and size while retaining encrypted interoperability.
 - Keep archive operations responsive and accessible on macOS.
 
@@ -31,11 +31,13 @@ AES-256 ZIP and 7z create/read, encrypted RAR read | AES-256 ZIP and 7Z creation
 Split creation and multipart extraction | Single archives | P2 Verify split and missing-volume handling
 Text, code, image and hex preview | No preview | P1 Space opens a size-limited Quick Look preview
 Drag in, drag out and Windows Explorer actions | Open and Save panels | P1 Finder Open With, drop to open or pack, drag entries out
-CLI list, create, extract, test, JSON options | Internal numeric modes for tests | P2 Publish named commands, structured results and stable exit codes
+CLI list, create, extract, test, JSON options | Portable ZIP pack and unpack, internal app modes for tests | P2 Publish named commands, structured results and stable exit codes
 Installer, portable release and in-app updates | Local Apple silicon build | P2 Sign, notarize and verify updates
 No ads or telemetry | Local processing | Keep evaluations local and opt-in
 
 ## Evaluation gates
+
+- [x] Verify streaming ZIP64, parallel extraction and stored transfers on all three systems in [three hosted trials per platform](BENCHMARKS.md#portable-zip-results).
 
 - [x] Run all three tools on identical ZIP and RAR inputs. Check every file path and byte digest.
 - [x] Record raw trials, median elapsed time and ZIP size.

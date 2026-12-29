@@ -8,7 +8,7 @@ Use Blood for the desktop and CLI entry points, archive engine, OS adapters, tes
 
 Blood owns operation routing, streaming control, path checks, worker counts and resource decisions. The app still uses Objective-C for both macOS bindings and substantial archive processing, plus Rust for protected streams and 7Z. Python and shell drive builds and evaluation.
 
-Move portable logic into engine/ with Blood tests before retiring each corresponding native path. Priorities are ZIP record parsing, stream scheduling, selection handling and the protected archive coordinator. Keep platform calls and third-party codec APIs isolated. Compare file manifests, failure cleanup, time and peak RSS at each transition.
+Move portable logic into engine/ with Blood tests before retiring each corresponding native path. The [portable ZIP CLI](ZIP.md) now implements ZIP32 and ZIP64 records, streaming Deflate, Store and worker scheduling. The desktop app shares the record code. Selection handling and the protected archive coordinator remain migration work. Keep platform calls and third-party codec APIs isolated. Compare file manifests, failure cleanup, time and peak RSS at each transition.
 
 ## Interaction
 
@@ -24,6 +24,6 @@ Keep the file list opaque and legible. Use native material in the sidebar and sy
 
 ## Performance decisions
 
-Measure the same archive with each reader. Record wall time, peak process RSS, output size and a complete file manifest. Keep checksum verification outside timing. Treat unsupported formats separately. The 20 MiB target applies to the measured engine profiles. GUI memory, filesystem caches and fallback dictionaries have separate costs.
+Measure the same archive with each reader. Record wall time, peak process RSS, output size and a complete file manifest. Keep checksum verification outside timing. Treat unsupported formats separately. The portable ZIP review target is below 10 MiB per process. The wider engine profiles retain a 20 MiB target. GUI memory, filesystem caches and fallback dictionaries have separate costs.
 
 See [goals](GOALS.md), [benchmark procedures](BENCHMARKS.md) and [portability research](WINDOWS-LINUX.md).
