@@ -5,6 +5,7 @@ import hashlib
 import os
 from pathlib import Path
 import random
+import shutil
 import subprocess
 import sys
 import tempfile
@@ -15,11 +16,11 @@ exe = Path(sys.argv[1]).resolve()
 mib = 1024 * 1024
 
 
-def timed(*args):
+def timed(*args, native=None):
     start = time.perf_counter()
     # A Linux wait4 child can inherit the Python fixture process's high-water
     # mark at fork. Use a fresh, small GNU time process as the measuring parent.
-    cmd = [exe, *args]
+    cmd = native or [exe, *args]
     if sys.platform == "linux":
         cmd = ["/usr/bin/time", "-f", "%M", "-o", "peak.txt", *cmd]
     child = subprocess.Popen(cmd)
@@ -52,10 +53,12 @@ def timed(*args):
         peak = usage.ru_maxrss
     elapsed = time.perf_counter() - start
     print(
-        f"{args[0]} {Path(args[1]).name} {elapsed:.4f}s peak {peak / mib:.2f} MiB",
+        f"{'native' if native else 'Blood'} {args[0]} {Path(args[1]).name} {elapsed:.4f}s peak {peak / mib:.2f} MiB",
         flush=True,
     )
-    assert status == 0 and 0 < peak < 20 * mib
+    assert status == 0 and peak > 0
+    if not native:
+        assert peak < 20 * mib
 
 
 def rejected(*args):
@@ -76,48 +79,100 @@ def digest(stream):
     return result.digest()
 
 
-def large_trial(method):
-    # Use independent temporary roots to bound disk use on hosted runners.
+def native_commands(root, archive, packed, dest, names):
+    if sys.platform == "darwin":
+        return (
+            ["/usr/bin/ditto", "-c", "-k", "--norsrc", root, archive],
+            ["/usr/bin/ditto", "-x", "-k", packed, dest],
+        )
+    if os.name == "nt":
+        tar = Path(os.environ["SystemRoot"]) / "System32" / "tar.exe"
+        return (
+            [tar, "-cf", archive, "--format", "zip", "-C", root, *names],
+            [tar, "-xf", packed, "-C", dest],
+        )
+    return (
+        ["zip", "-q", "-j", archive, *[root / n for n in names]],
+        ["unzip", "-qq", packed, "-d", dest],
+    )
+
+
+def check_archive(path, expected, method=None):
+    with zipfile.ZipFile(path) as archive:
+        assert len(archive.infolist()) == len(expected)
+        assert set(archive.namelist()) == set(expected)
+        for info in archive.infolist():
+            if method is not None:
+                assert info.compress_type == method
+            with archive.open(info) as reader:
+                assert digest(reader) == expected[info.filename]
+
+
+def check_directory(path, expected):
+    assert {p.name for p in path.iterdir()} == set(expected)
+    for member in path.iterdir():
+        with member.open("rb") as f:
+            assert digest(f) == expected[member.name]
+
+
+def large_trial(label):
     with tempfile.TemporaryDirectory(dir=".") as folder:
-        root = Path(Path(folder).name)
+        work = Path(Path(folder).name)
+        root = work / "source"
+        root.mkdir()
         expected = {}
-        if method == zipfile.ZIP_STORED:
-            label = "stored"
-            rng = random.Random(501)
-            source = root / "payload.bin"
-            checksum = hashlib.sha256()
-            with source.open("wb") as f:
-                for _ in range(2096):
-                    block = rng.randbytes(mib)
-                    checksum.update(block)
-                    f.write(block)
-            expected[source.name] = checksum.digest()
-        else:
-            label = "deflate"
+        method = zipfile.ZIP_STORED if label == "stored" else zipfile.ZIP_DEFLATED
+        if label == "deflate":
             block = b"100,archive,ok,1" * (2 * mib // 16)
             for i in range(1025):
                 source = root / f"part{i}.csv"
                 data = i.to_bytes(4, "little") + block[4:]
                 source.write_bytes(data)
                 expected[source.name] = hashlib.sha256(data).digest()
-        packed = root / f"{label}.zip"
+        else:
+            rng = random.Random(501)
+            source = root / "payload.bin"
+            checksum = hashlib.sha256()
+            with source.open("wb") as f:
+                for i in range(4097 if label == "wide" else 2096):
+                    block = (
+                        b"100,archive,ok,1" * (mib // 16)
+                        if label == "wide"
+                        else rng.randbytes(mib)
+                    )
+                    checksum.update(block)
+                    f.write(block)
+            expected[source.name] = checksum.digest()
+        packed = work / f"{label}.zip"
+        other = work / "reference.zip"
+        out = work / "out"
+        native_pack, native_read = native_commands(
+            root, other, packed, out, sorted(expected)
+        )
         timed("pack", packed, *sorted(root.iterdir()))
-        print(label, "archive bytes", packed.stat().st_size, flush=True)
-        with zipfile.ZipFile(packed) as archive:
-            assert len(archive.infolist()) == len(expected)
-            assert set(archive.namelist()) == set(expected)
-            for info in archive.infolist():
-                assert info.compress_type == method
-                with archive.open(info) as reader:
-                    assert digest(reader) == expected[info.filename]
-        for name in expected:
-            (root / name).unlink()
-        out = root / "out"
+        check_archive(packed, expected, method)
+        if label == "wide":
+            with packed.open("rb") as f:
+                f.seek(-98, 2)
+                assert f.read(4) == b"PK\x06\x06"
+        timed("pack", packed, native=native_pack)
+        check_archive(other, expected)
+        print(
+            label,
+            "verified archive bytes Blood",
+            packed.stat().st_size,
+            "native",
+            other.stat().st_size,
+            flush=True,
+        )
+        other.unlink()
+        shutil.rmtree(root)
         timed("unpack", packed, out)
-        assert {p.name for p in out.iterdir()} == set(expected)
-        for path in out.iterdir():
-            with path.open("rb") as f:
-                assert digest(f) == expected[path.name]
+        check_directory(out, expected)
+        shutil.rmtree(out)
+        out.mkdir()
+        timed("unpack", packed, native=native_read)
+        check_directory(out, expected)
         print(label, "multi-GiB verified", flush=True)
 
 
@@ -132,6 +187,7 @@ with tempfile.TemporaryDirectory() as temp:
         (root / "empty").touch()
         (root / "世界.bin").write_bytes(rng.randbytes(mib))
         (root / "stream.bin").write_bytes(rng.randbytes(3 * mib + 5))
+        (root / "long.csv").write_bytes((b"abcdef" * mib) + rng.randbytes(321101))
         expected = manifest(root)
         timed("pack", "heme.zip", *sorted(root.iterdir()))
         with zipfile.ZipFile("heme.zip") as archive:
@@ -148,6 +204,12 @@ with tempfile.TemporaryDirectory() as temp:
                 archive.write(path, path.name, 0 if path.name == "stream.bin" else 8)
         timed("unpack", "other.zip", "external")
         assert manifest("external") == expected
+        with zipfile.ZipFile("force64.zip", "w", compression=8) as archive:
+            for path in sorted(root.iterdir()):
+                with archive.open(path.name, "w", force_zip64=True) as f:
+                    f.write(path.read_bytes())
+        timed("unpack", "force64.zip", "forced")
+        assert manifest("forced") == expected
         rejected("pack", "heme.zip", root / "empty")
         rejected("unpack", "heme.zip", "roundtrip")
         assert manifest("roundtrip") == expected
@@ -168,7 +230,7 @@ with tempfile.TemporaryDirectory() as temp:
         assert not Path("failed").exists()
         print("ZIP interoperability, SHA-256 and rollback passed")
         if os.environ.get("HEME_LARGE_ZIP") == "true":
-            large_trial(zipfile.ZIP_DEFLATED)
-            large_trial(zipfile.ZIP_STORED)
+            for profile in ("wide", "deflate", "stored"):
+                large_trial(profile)
     finally:
         os.chdir(previous)

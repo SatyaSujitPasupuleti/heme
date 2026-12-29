@@ -59,7 +59,11 @@ priv fn zip_header(mut dst: [u8], central: bool, names: u16, method: u16,
 
 // ZIP64 extra values appear only for sentinel fields, in this order.
 @export("rr_zip_sizes")
-pub fn zip_sizes(extra: [u8], size: u32, packed: u32, offset: u32, mut values: [u64]) -> bool {
+pub fn export_zip_sizes(extra: [u8], size: u32, packed: u32, offset: u32, mut values: [u64]) -> bool {
+    zip_sizes(extra, size, packed, offset, mut values)
+}
+
+priv fn zip_sizes(extra: [u8], size: u32, packed: u32, offset: u32, mut values: [u64]) -> bool {
     if values.len() != 3 { return false }
     values[0] = size.to_u64()
     values[1] = packed.to_u64()
@@ -118,4 +122,15 @@ test "classic and ZIP64 headers use the same layout as the decoder" {
     assert zip_header(mut h, true, 3, 0, 0, 42, 42, 4294967295, 0) == 58
     assert zip_sizes(h[46..58], 42, 42, 0xffffffff, mut sizes)
     assert sizes[2] == 4294967295
+}
+
+test "ZIP64 end records preserve large counts and offsets" {
+    let end = std.bytes.Bytes.new()
+    end_records(mut end, 4294967300, 65536, true)
+    assert end.len() == 98
+    assert std.bytes.load_u64_le(end, 32) == 65536
+    assert std.bytes.load_u64_le(end, 48) == 4294967300
+    assert std.bytes.load_u64_le(end, 64) == 4294967300
+    assert std.bytes.load_u16_le(end, 84) == 65535
+    assert std.bytes.load_u32_le(end, 92) == 0xffffffff
 }
